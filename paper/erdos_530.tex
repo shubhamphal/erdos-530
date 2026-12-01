@@ -1,0 +1,1087 @@
+\documentclass[11pt,reqno]{amsart}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=MidnightBlue,citecolor=MidnightBlue,urlcolor=MidnightBlue,
+  pdftitle={An Upper Bound Below sqrt(N) for Guaranteed Sidon Subsets of N-Element Sets},
+  pdfsubject={Erdos Problem 530 (Part ii) and the Alon-Erdos Sidon Covering Conjecture}]{hyperref}
+
+\setlength{\textwidth}{6.1in}
+\setlength{\textheight}{8.5in}
+\calclayout
+
+\numberwithin{equation}{section}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\PP}{\mathbb{P}}
+\newcommand{\cB}{\mathcal{B}}
+\newcommand{\cC}{\mathcal{C}}
+\newcommand{\cF}{\mathcal{F}}
+\newcommand{\cH}{\mathcal{H}}
+\newcommand{\cK}{\mathcal{K}}
+\newcommand{\cM}{\mathcal{M}}
+\newcommand{\cP}{\mathcal{P}}
+\newcommand{\cU}{\mathcal{U}}
+\newcommand{\1}{\mathbf{1}}
+\DeclareMathOperator{\Drop}{Drop}
+
+\definecolor{formalgray}{HTML}{4F5B66}
+\makeatletter
+\newcommand{\lcode}[1]{\texttt{\@lcode#1\@nil}}
+\def\@lcode#1{%
+  \ifx#1\@nil\else
+    \ifx#1.\string.\penalty\z@
+    \else\ifx#1\_\string_\penalty\z@
+    \else#1\fi\fi
+    \expandafter\@lcode
+  \fi}
+\makeatother
+\newcommand{\formalref}[1]{%
+  \leavevmode\par\nobreak\vskip 2pt\noindent
+  {\footnotesize\raggedright\color{formalgray}\textup{[Lean~4: #1]}\par}%
+  \nobreak\vskip 3pt\noindent\ignorespaces}
+\newcommand{\leandecl}[2]{\lcode{#1}~\textup{(l.~#2)}}
+
+\title[Sidon Subsets and Sidon Coverings of Finite Sets]{An Upper Bound Below $\sqrt{N}$ for Guaranteed Sidon Subsets of $N$-Element Sets}
+
+\author{Shubham Milind Phal}
+\author{Gemini (Google DeepMind)}
+
+\date{December 2026}
+
+\subjclass[2020]{Primary 11B75; Secondary 05D40, 11B13, 68V20}
+\keywords{Sidon sets, $B_2$-sequences, Erd\H{o}s Problem \#530, Sidon coverings, container method, random percolation, formal verification, Lean 4}
+
+\begin{document}
+
+\begin{abstract}
+For each integer $N \ge 0$, let $\ell(N)$ denote the largest integer $k$ such that every $N$-element subset $A \subset \R$ contains a Sidon subset of cardinality $k$. Answering a question of Riddell (1969) and Erd\H{o}s (1973, 1980; Erd\H{o}s Problem \#530, Part~ii) in the negative, we prove that $\ell(N)$ is not asymptotically equivalent to $N^{1/2}$. More precisely, with $c := 1 - 2^{-1{,}050{,}004}$ and $N_0 := 2^{29{,}400{,}300}$, for every integer $N \ge N_0$ there exists an $N$-element subset $A_N \subseteq \{1, 2, \dots, 2N\}$ every Sidon subset of which has cardinality strictly less than $c\sqrt{N}$. Consequently, $\limsup_{N \to \infty} \ell(N)/\sqrt{N} \le 1 - 2^{-1{,}050{,}004} < 1$, simultaneously over $\N$, $\Z$, $\R$, and $\R^d$ for every $d \ge 1$. By pigeonhole, the same sets $A_N$ cannot be covered by fewer than $c^{-1}\sqrt{N}$ Sidon sets, which also disproves a conjecture of Alon and Erd\H{o}s (1985) that every $N$-element set is a union of $(1 + o(1))\sqrt{N}$ Sidon subsets.
+
+The proof is completely elementary and combines two ingredients: (i) a sliding-window second-moment argument (incorporating boundary ramps) showing that all near-extremal Sidon subsets of $\{1, \dots, M\}$ are covered by a sub-exponential family of one-step extension containers of size $(1 + O(\delta))\sqrt{M}$, and (ii) a dimension-free branching-transcript bound on the drop of the hitting number of any bounded-rank hypergraph under $\delta$-percolation. All results have been formally verified in Lean~4 against Mathlib.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+
+A subset $S$ of a commutative monoid (such as $\N$, $\Z$, $\R$, or $\R^d$) is called a \emph{Sidon set}, or $B_2$-\emph{set}, if all pairwise sums of elements of $S$ are distinct up to commutativity: for all $a, b, c, d \in S$,
+\begin{equation}\label{eq:sidon-def}
+  a + b = c + d \implies (a = c \text{ and } b = d) \;\text{ or }\; (a = d \text{ and } b = c).
+\end{equation}
+Notice that the elements $a, b, c, d$ need not be distinct; in particular, a Sidon set contains no nontrivial three-term arithmetic progression $a + c = 2b$.
+
+For each integer $N \ge 0$, let $\ell(N)$ denote the largest integer $k$ such that every $N$-element subset $A \subset \R$ contains a Sidon subset $S \subseteq A$ of cardinality $k$. The problem of determining the order of growth and asymptotic behavior of $\ell(N)$ was introduced by Riddell~\cite{Rid69} and posed repeatedly by Erd\H{o}s~\cite[p.~120]{Er73}, \cite[p.~109]{Er80}, \cite[eq.~(6)]{Er80e}; see also Guy~\cite[Problem~C9]{Guy04}, Bloom's catalogue~\cite{Blo530} (where it appears as Erd\H{o}s Problem~\#530), and the \emph{Formal Conjectures} benchmark~\cite{FC26}. Taking $A = \{1, 2, \dots, N\}$ and applying the classical upper bound of Erd\H{o}s and Tur\'an~\cite{ErTu41} gives
+\[
+  \ell(N) \le (1 + o(1))\sqrt{N} \qquad (N \to \infty).
+\]
+In the opposite direction, a greedy counting argument gives $\ell(N) \gg N^{1/3}$, and Koml\'os, Sulyok, and Szemer\'edi~\cite{KSS75} established that $\ell(N)$ indeed has order $\Theta(\sqrt{N})$ by proving a general transference principle reducing arbitrary finite sets of integers (and hence reals) to $\{1, \dots, N\}$ at the cost of a constant factor. Subsequent work improved the implicit lower-bound constant: Abbott~\cite{Abb90} showed that $\ell(N) \ge \frac{2}{25}\sqrt{N}$ for all sufficiently large $N$; Bailleul and Riblet~\cite{BaRi26} recently established the best published lower bound
+\[
+  \ell(N) \ge \left(\frac{1}{3\sqrt{3}} + o(1)\right)\sqrt{N}
+\]
+(in fact uniformly for $N$-element subsets of $\R^d$ in any dimension $d \ge 1$); and a November 2026 preprint of Park~\cite{Par26}, accompanied by a Lean~4 formalization, improves the lower bound for subsets of $\R$ to $\ell(N) \ge \bigl(\frac{2}{3\sqrt{3}} - o(1)\bigr)\sqrt{N}$.
+
+Despite this progress on the lower bound, the best upper bound on $\limsup_{N \to \infty} \ell(N)/\sqrt{N}$ remained $1$, achieved by intervals and arithmetic progressions. Erd\H{o}s asked specifically (Part~ii of Problem~\#530) whether
+\begin{equation}\label{eq:erdos-530-q}
+  \ell(N) \sim \sqrt{N} \qquad (N \to \infty).
+\end{equation}
+Going further, Alon and Erd\H{o}s~\cite[pp.~201, 203]{AlEr85} conjectured that every $N$-element sequence can be decomposed into a union of $(1 + o(1))\sqrt{N}$ Sidon subsets (see also~\cite[Problem~C9]{Guy04} and~\cite{Blo530}); by the pigeonhole principle, a positive answer to the Alon--Erd\H{o}s conjecture would immediately imply~\eqref{eq:erdos-530-q}.
+
+\subsection{Main results}
+
+In this paper we answer both questions in the negative, with explicit constants and a completely self-contained elementary proof. Our core result produces, for every sufficiently large $N$, a dense $N$-element subset of $\{1, \dots, 2N\}$ whose largest Sidon subset is bounded uniformly away from $\sqrt{N}$.
+
+\begin{theorem}[Explicit quantitative upper bound]\label{thm:main}
+\formalref{\leandecl{Erdos530.exists\_finset\_Icc\_max\_sidon\_lt}{3544}}
+Set $c := 1 - 2^{-1{,}050{,}004}$ and $N_0 := 2^{29{,}400{,}300}$. For every integer $N \ge N_0$, there exists a subset $A_N \subseteq \{1, 2, \dots, 2N\}$ with $|A_N| = N$ such that every Sidon subset $S \subseteq A_N$ satisfies
+\[
+  |S| < c\sqrt{N}.
+\]
+\end{theorem}
+
+Because the witness set $A_N$ consists of positive integers and embeds via injective additive homomorphisms into $\Z$, $\R$, and $\R^d$ (for every $d \ge 1$), Theorem~\ref{thm:main} refutes~\eqref{eq:erdos-530-q} simultaneously in all of these ambient settings. For an additive monoid $G$, write $\ell_G(N)$ for the largest integer $k \le N$ such that every $N$-element subset of $G$ contains a Sidon subset of cardinality $k$, so that $\ell(N) = \ell_\R(N)$.
+
+\begin{corollary}[Disproof of Erd\H{o}s Problem \#530, Part~ii]\label{cor:530}
+\formalref{\leandecl{Erdos530.ell\_lt}{3647}, \leandecl{Erdos530.sidonMinMax\_lt}{3659}, \leandecl{Erdos530.erdos\_530\_part2\_false}{3666}, \leandecl{Erdos530.erdos\_530.parts.ii.false}{3684}}
+For every integer $N \ge 2^{29{,}400{,}300}$,
+\begin{equation}\label{eq:ell-upper}
+  \ell(N) < \bigl(1 - 2^{-1{,}050{,}004}\bigr)\sqrt{N}.
+\end{equation}
+In particular,
+\[
+  \limsup_{N \to \infty} \frac{\ell(N)}{\sqrt{N}} \le 1 - 2^{-1{,}050{,}004} < 1,
+\]
+so $\ell(N)/\sqrt{N}$ does not converge to $1$ and $\ell(N) \not\sim \sqrt{N}$ as $N \to \infty$. More generally, for every integer $d \ge 1$ and every $N \ge 2^{29{,}400{,}300}$,
+\[
+  \ell_{\R^d}(N) \le \ell_\R(N) \le \ell_\Z(N) \le \ell_\N(N) < \bigl(1 - 2^{-1{,}050{,}004}\bigr)\sqrt{N}.
+\]
+\end{corollary}
+
+An immediate pigeonhole calculation using the same sets $A_N$ disproves the Sidon covering conjecture of Alon and Erd\H{o}s~\cite[p.~203]{AlEr85}.
+
+\begin{corollary}[Disproof of the Alon--Erd\H{o}s Sidon covering conjecture]\label{cor:alon-erdos}
+\formalref{\leandecl{Erdos530.erdos\_530.variants.alon\_erdos.false}{3697}}
+Let $c := 1 - 2^{-1{,}050{,}004}$ and $N_0 := 2^{29{,}400{,}300}$. For every integer $N \ge N_0$, there exists an $N$-element subset $A_N \subseteq \{1, 2, \dots, 2N\}$ such that any finite family $\cC$ of Sidon subsets covering $A_N$ has cardinality
+\[
+  |\cC| > c^{-1}\sqrt{N} > \bigl(1 + 2^{-1{,}050{,}004}\bigr)\sqrt{N}.
+\]
+Consequently, there is no function $K : \N \to \N$ satisfying $K(N) \le (1 + o(1))\sqrt{N}$ as $N \to \infty$ such that every $N$-element subset of $\R$ (or of $\N$, $\Z$, or $\R^d$ for any $d \ge 1$) can be covered by at most $K(N)$ Sidon sets. The same conclusion holds equivalently for subset covers, general overset covers, and pairwise disjoint Sidon partitions.
+\end{corollary}
+
+We emphasize that we have made no attempt to optimize either the constant $c = 1 - 2^{-1{,}050{,}004}$ or the threshold $N_0 = 2^{29{,}400{,}300}$, choosing clean dyadic and rational parameters throughout in order to keep every estimate transparent and directly amenable to formalization. Determining whether $\lim_{N \to \infty} \ell(N)/\sqrt{N}$ exists and pinning down the optimal asymptotic constant remain wide open: combining Corollary~\ref{cor:530} with the published bound of Bailleul and Riblet~\cite{BaRi26} and the preprint of Park~\cite{Par26} constrains any subsequential limit of $\ell(N)/\sqrt{N}$ (for $N \to \infty$) to lie in the interval
+\[
+  \left[\frac{2}{3\sqrt{3}},\, 1 - 2^{-1{,}050{,}004}\right]
+\]
+(or $\bigl[\frac{1}{3\sqrt{3}},\, 1 - 2^{-1{,}050{,}004}\bigr]$ using only~\cite{BaRi26}), where $\frac{1}{3\sqrt{3}} \approx 0.19245$ and $\frac{2}{3\sqrt{3}} \approx 0.38490$. Likewise, if $K^*(N)$ denotes the least integer $k$ such that every $N$-element subset of $\R$ is a union of at most $k$ Sidon subsets, then Corollary~\ref{cor:alon-erdos} gives $\liminf_{N \to \infty} K^*(N)/\sqrt{N} \ge (1 - 2^{-1{,}050{,}004})^{-1} > 1$, whereas iteratively removing a maximum-size Sidon subset shows that $K^*(N) \le \bigl(2/\alpha + o(1)\bigr)\sqrt{N}$ whenever $\ell(N) \ge \bigl(\alpha - o(1)\bigr)\sqrt{N}$ (using $\sqrt{m - t} \le \sqrt{m} - t/(2\sqrt{m})$ for $0 \le t \le m$), giving $\limsup_{N \to \infty} K^*(N)/\sqrt{N} \le 6\sqrt{3}$ from~\cite{BaRi26} (and $\le 3\sqrt{3}$ from~\cite{Par26}); determining the true asymptotic behavior of $K^*(N)/\sqrt{N}$ remains open.
+
+\subsection{Proof idea and relation to container methods}\label{subsec:roadmap}
+
+The heuristic behind Theorem~\ref{thm:main} is simple. Fix a small constant $\delta \in (0, 1)$, let $M \approx (1 + \delta)N$, and form a random subset $A \subseteq \{1, \dots, M\}$ by retaining each integer independently with probability $1 - \delta$. Then $\mathbb{E}[|A|] \approx N$, so $|A| \ge N$ holds with high probability, while the ambient interval has expanded by a factor of $1 + \delta$, so its largest Sidon subsets have size
+\[
+  (1 + o(1))\sqrt{M} \approx \bigl(1 + \tfrac{1}{2}\delta\bigr)\sqrt{N}.
+\]
+On the other hand, each fixed Sidon set $S_0 \subseteq \{1, \dots, M\}$ of size $\sqrt{M}$ loses a $\delta$-fraction of its elements in $A$, leaving only $(1 - \delta)\sqrt{M} \approx \bigl(1 - \frac{1}{2}\delta\bigr)\sqrt{N}$ elements---a net saving of $\frac{1}{2}\delta\sqrt{N}$ below $\sqrt{N}$! Specifically, setting $\tau := \frac{5}{8}\delta > \frac{1}{2}\delta$, any Sidon subset of $A$ of cardinality at least $c\sqrt{N} = (1 - \frac{1}{16}\delta)\sqrt{N}$ contains a Sidon subset $S \subseteq \{1, \dots, M\}$ of exact cardinality $k_0 := \lceil(1 - \tau)\sqrt{M}\rceil$.
+
+The obstruction to turning this heuristic into a proof is the union bound over all candidate Sidon subsets $S \subseteq \{1, \dots, M\}$ of size $k_0$: merely passing to subsamples of a single Sidon set $S_0$ of size $\sqrt{M}$ already produces $\binom{\sqrt{M}}{(1 - \tau)\sqrt{M}} = \exp\bigl(\tau\log(e/\tau)(1 + o(1))\sqrt{M}\bigr)$ subsets, whereas the survival probability of any one such subset is $(1 - \delta)^{k_0} = \exp\bigl(-\delta(1 + o(1))\sqrt{M}\bigr)$, which loses the logarithmic factor $\log(1/\delta)$. Standard hypergraph container theorems (Balogh, Morris, and Samotij~\cite{BMS15}; Saxton and Thomason~\cite{SaTh15}) and their specialization to Sidon sets in sparse random subsets of $\{1, \dots, M\}$ by Kohayakawa, Lee, R\"odl, and Samotij~\cite{KLRS15} produce containers of size bounded only by a constant multiple $C_0\sqrt{M}$ with $C_0 > 1$, yielding an upper bound of the form $C_0\sqrt{(1 - \delta)M}$ that is vacuous against $\sqrt{N}$ in the dense regime $1 - \delta = \Theta(1)$.
+
+We overcome both obstacles by combining two elementary arguments tailored to the near-extremal regime $|S| = \lceil(1 - \tau)\sqrt{M}\rceil$:
+
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2em,itemsep=4pt]
+  \item \emph{Sub-exponential one-step extension containers of size $(1 + O(\delta))\sqrt{M}$ (Section~\ref{sec:containers}).}
+  For any Sidon set $S \subseteq \{1, \dots, M\}$ of size $k_0 = \lceil(1 - \tau)\sqrt{M}\rceil$, we examine the additive representation count $R_S(x) := |\{(a_1, a_2, a_3) \in S^3 : a_1 + a_2 - a_3 = x\}|$ and the low-representation exceptional set
+  \[
+    B(S) := \bigl\{x \in \{1, \dots, M\} \setminus S : R_S(x) < \varepsilon_0\sqrt{M}\bigr\},
+  \]
+  with $\eta := 3600\tau$ and $\varepsilon_0 := \eta/200$. First, a sliding-window variance calculation at scale $h_0 = \lfloor\tau M\rfloor$ shows that $S$ is nearly equidistributed in sub-intervals of $\{1, \dots, M\}$ (Lemma~\ref{lem:uniform}). Next, working at the coarser scale $h = \lfloor\eta M\rfloor$ and applying Cauchy--Schwarz against the normalized window-overlap profile $g_t = |[t, t + h - 1] \cap [1, M]|/h$---whose boundary ramps supply the crucial constant $\frac{1}{6}$---we show that the tent-weighted count of positive differences $d \in [1, h - 1]$ missing from $S - S$ is at most $\frac{1}{5}\eta^2 M$ (Lemma~\ref{lem:missing-diff}, a slight relaxation of $(\frac{1}{6} + o(1))\eta^2 M$). Comparing this bound with the one-sided tent-weighted count of pairs $(x, a) \in B(S) \times S$ with $a - x \in [1, h - 1]$ works because $\frac{1}{5} < (\frac{1}{2})^2 = \frac{1}{4}$: Cauchy--Schwarz across missing differences (with gap $(\frac{23}{50})^2 - \frac{1}{5} = \frac{29}{2500} > 0$) and reflection symmetry $z \mapsto M + 1 - z$ yield $|B(S)| < 37\eta\sqrt{M} = 83{,}250\,\delta\sqrt{M}$ (Lemma~\ref{lem:badset}).
+
+  Every remaining element $x \notin S \cup B(S)$ determines a family $\cF_x$ of at least $\frac{\varepsilon_0}{27}\sqrt{M}$ subsets $e \subseteq S$ of size $2$ or $3$ such that $e \cup \{x\}$ fails to be Sidon, and the Sidon property of $S$ forces $\cF_x$ to have maximum vertex degree at most $2$. A maximal disjoint subfamily of $\cF_x$ therefore has size $\Omega(\delta\sqrt{M})$, so a random fingerprint $T \subseteq S$ of cardinality $t_M = O_\delta\bigl(M^{1/3}(\log M)^{1/3}\bigr)$ ensures that the canonical one-step extension container
+  \[
+    C_1(T) := \bigl\{x \in \{1, \dots, M\} : T \cup \{x\} \text{ is Sidon}\bigr\}
+  \]
+  satisfies $S \subseteq C_1(T) \subseteq S \cup B(S)$, hence $|C_1(T)| \le (1 + K\delta)\sqrt{M}$ with $K = 84{,}000$ (Lemma~\ref{lem:containers}). The total number of such containers is at most $M^{2t_M} = \exp\bigl(O_\delta(M^{5/12})\bigr) = \exp\bigl(o(\sqrt{M})\bigr)$.
+
+  \item \emph{Dimension-free hitting-set stability for bounded-rank hypergraphs (Section~\ref{sec:percolation}).}
+  It remains to show that a \emph{single} container $C \subseteq \{1, \dots, M\}$ of size $n = (1 + u\delta)\sqrt{M} \le (1 + K\delta)\sqrt{M}$ survives $(1 - \delta)$-percolation with a Sidon subset of size at least $k_0$ with probability $\exp\bigl(-\Omega_\delta(\sqrt{M})\bigr)$ (Proposition~\ref{prop:single-container}). When $u \le \frac{1}{4}$, the expected surviving size $(1 - \delta)n$ is already smaller than $(1 - \frac{3}{4}\delta)\sqrt{M} < k_0$, so a binomial tail estimate suffices without any further additive input.
+
+  When $\frac{1}{4} < u \le K$, the set $C$ is slightly larger than $\sqrt{M}$, so $|C \cap A|$ typically exceeds $k_0$. However, the Sidon-violation hypergraph $\cH = (C, E)$ has rank at most $4$ and, by the quantitative Erd\H{o}s--Tur\'an bound (Lemma~\ref{lem:window}), every independent set in $\cH$ has size less than $\sqrt{M} + 2M^{1/4}$, forcing the minimum hitting-set size $\tau(\cH)$ to be at least $(u - \frac{1}{32})\delta\sqrt{M}$. If $D = C \setminus A$ has its typical size $|D| > \frac{15}{16}\delta n$ and yet $C \setminus D$ still contains a Sidon set $S$ of size $k_0$, then $T := (C \setminus D) \setminus S$ hits all edges of $\cH$ avoiding $D$ while having size $|T| < (u - \frac{5}{16})\delta\sqrt{M}$, a relative hitting-number drop $(\tau_C - |T|)/\tau_C > \frac{1}{4K} =: \varepsilon$. In Lemma~\ref{lem:transcript}, a short canonical branching-transcript encoding proves that for \emph{every} finite hypergraph of rank at most $r$, completely independent of $|V|$, the probability under $\delta$-percolation that the hitting number drops by at least an $\varepsilon$-fraction is at most $\bigl(r(e\delta/\varepsilon)^\varepsilon\bigr)^\tau$. For $r = 4$, $\varepsilon = 1/(4K)$, and $\delta = 2^{-1{,}050{,}000}$, the base is at most $\frac{1}{2}$, yielding an $\exp\bigl(-\Omega(\delta\sqrt{M})\bigr)$ bound that easily dominates the $\exp\bigl(O_\delta(M^{5/12})\bigr)$ container count.
+\end{enumerate}
+
+The entire proof uses only finite sums, the Cauchy--Schwarz inequality, the binomial theorem, and basic Taylor inequalities for $\exp$ and $\log$---no measure theory, no Fourier analysis, and no external theorems on hypergraph containers. Section~\ref{sec:prelim} fixes notation and collects the finite powerset probability tools; Sections~\ref{sec:percolation} and~\ref{sec:containers} establish the two main ingredients; Section~\ref{sec:main} completes the proofs of Theorem~\ref{thm:main} and Corollaries~\ref{cor:530}--\ref{cor:alon-erdos} together with the variant equivalences; and Section~\ref{sec:lean} documents our Lean~4 formalization.
+
+\section{Global Constants and Finite Product Probability}\label{sec:prelim}
+
+\subsection{Constants, elementary inequalities, and notation}\label{subsec:constants}
+
+Throughout the paper (except in general lemmas whose parameters are quantified locally), we fix the explicit constants
+\begin{equation}\label{eq:constants}
+\begin{aligned}
+  K &:= 84{,}000, &
+  m_\varepsilon &:= 4K = 336{,}000, &
+  \varepsilon &:= \frac{1}{m_\varepsilon} = \frac{1}{336{,}000}, \\
+  \delta &:= 2^{-1{,}050{,}000}, &
+  c &:= 1 - \frac{\delta}{16} = 1 - 2^{-1{,}050{,}004}, &
+  \tau &:= \frac{5}{8}\delta, \\
+  \lambda &:= 3600 = 60^2, &
+  \eta &:= \lambda\tau = 2250\,\delta, &
+  \varepsilon_0 &:= \frac{\eta}{200} = \frac{45}{4}\delta,
+\end{aligned}
+\end{equation}
+together with the threshold
+\begin{equation}\label{eq:N0}
+  N_0 := 2^{29{,}400{,}300} = 2^{300}\,\delta^{-28}.
+\end{equation}
+
+We freely use three standard elementary inequalities on real numbers (formalized as auxiliary lemmas \leandecl{Erdos530.exp\_le\_one\_add\_add\_sq}{177}, \leandecl{Erdos530.exp\_one\_lt\_three}{182}, \leandecl{Erdos530.half\_lt\_log\_two}{185}, and \leandecl{Erdos530.log\_le\_sixteen\_rpow}{188} alongside standard Mathlib inequalities):
+\begin{enumerate}[label=\textup{(E\arabic*)},leftmargin=2.8em,itemsep=3pt]
+  \item\label{item:E1} For all $x \in \R$, $1 + x \le e^x$ (hence $1 - x \le e^{-x}$), and for all $y > 0$, $\log y \le y - 1 < y$. In particular, for all $y \ge 1$, applying the latter bound to $y^{1/16}$ gives $\log y = 16\log(y^{1/16}) \le 16\,y^{1/16}$.
+  \item\label{item:E2} For all $t \in [0, 1]$, $e^t \le 1 + t + t^2$, since $n! \ge 2^{n-1}$ for all $n \ge 2$ gives $\sum_{n=2}^\infty t^n/n! \le t^2 \sum_{n=2}^\infty 2^{-(n-1)} = t^2$. The inequality is strict at $t = 1$ (as $3! = 6 > 4$), so $e < 3$; at $t = \frac{1}{2}$ it yields $e^{1/2} \le \frac{7}{4} < 2$, hence $\log 2 > \frac{1}{2}$.
+  \item\label{item:E3} (Cauchy--Schwarz.) For any finite index set $I$ and any $x, y : I \to \R$,
+  \[
+    \biggl(\sum_{i \in I} x_i y_i\biggr)^{\!2}
+    \le \biggl(\sum_{i \in I} x_i^2\biggr)\biggl(\sum_{i \in I} y_i^2\biggr);
+  \]
+  taking $y_i = 1$ gives $\bigl(\sum_{i \in I} x_i\bigr)^2 \le |I|\sum_{i \in I} x_i^2$.
+\end{enumerate}
+
+For integers $u$ and $v$, we denote by $[u, v] := \{z \in \Z : u \le z \le v\}$ the discrete integer interval, of cardinality $v - u + 1$ when $u \le v$ and empty when $u > v$. All logarithms $\log$ are natural. For a finite set $\Omega$, we write $\cP(\Omega)$ for its power set.
+
+Two immediate consequences of the Sidon definition~\eqref{eq:sidon-def} will be used repeatedly (see \leandecl{Erdos530.IsSidon.subset}{199}, \leandecl{Erdos530.IsSidonInt.subset}{206}, and \leandecl{Erdos530.IsSidonInt.diff\_eq}{210}):
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \emph{Downward closure}: every subset of a Sidon set is Sidon.
+  \item \emph{Unique nonzero differences}: if $S \subset \Z$ is Sidon and $a_1, a_2, b_1, b_2 \in S$ satisfy $a_1 - a_2 = b_1 - b_2 \neq 0$, then $(a_1, a_2) = (b_1, b_2)$. Indeed, $a_1 + b_2 = b_1 + a_2$ implies either $(a_1, b_2) = (b_1, a_2)$ or $(a_1, b_2) = (a_2, b_1)$, and the second alternative contradicts $a_1 \neq a_2$.
+\end{itemize}
+
+\subsection{Finite discrete product probability}\label{subsec:finprob}
+
+To keep the probabilistic arguments entirely finite and free of measure-theoretic overhead, we define biased product probability directly as a weighted sum over $\cP(\Omega)$. For a finite set $\Omega$, a parameter $p \in [0, 1]$, and a subset $A \subseteq \Omega$, set
+\[
+  w_{\Omega, p}(A) := p^{|A|}(1 - p)^{|\Omega| - |A|} \ge 0,
+\]
+and for any property (predicate) $P$ of subsets of $\Omega$, define
+\[
+  \PP_{\Omega, p}(P) := \sum_{\substack{A \subseteq \Omega \\ P(A)}} w_{\Omega, p}(A).
+\]
+
+\begin{lemma}[Basic properties of $\PP_{\Omega, p}$]\label{lem:finprob}
+\formalref{\leandecl{Erdos530.sum\_finWeight}{248}, \leandecl{Erdos530.finProb\_mono}{253}, \leandecl{Erdos530.finProb\_exists\_le}{268}, \leandecl{Erdos530.finProb\_exists\_not\_and\_not}{298}, \leandecl{Erdos530.finProb\_inter}{365}, \leandecl{Erdos530.finProb\_subset}{391}, \leandecl{Erdos530.finProb\_sdiff}{404}, \leandecl{Erdos530.finProb\_disjoint\_avoid}{424}, \leandecl{Erdos530.finProb\_markov}{591}, \leandecl{Erdos530.finProb\_chebyshev\_lower}{607}, \leandecl{Erdos530.finProb\_upper\_tail}{626}, \leandecl{Erdos530.finProb\_lower\_tail}{682}}
+Let $\Omega$ be a finite set and let $p \in [0, 1]$.
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em,itemsep=3pt]
+  \item\label{fp:total} \emph{Total mass:} $\sum_{A \subseteq \Omega} w_{\Omega, p}(A) = 1$.
+  \item\label{fp:union} \emph{Monotonicity, union bound, and existence:} If $P(A) \implies Q(A)$ for all $A \subseteq \Omega$, then $\PP_{\Omega, p}(P) \le \PP_{\Omega, p}(Q)$. For any finite family of predicates $(P_i)_{i \in I}$,
+  \[
+    \PP_{\Omega, p}\bigl(\exists i \in I,\, P_i(A)\bigr) \le \sum_{i \in I} \PP_{\Omega, p}(P_i).
+  \]
+  If $\PP_{\Omega, p}(P_1) + \PP_{\Omega, p}(P_2) < 1$, then there exists $A \subseteq \Omega$ such that neither $P_1(A)$ nor $P_2(A)$ holds.
+  \item\label{fp:restrict} \emph{Restriction and containment:} For any $C \subseteq \Omega$ and any predicate $Q$ on $\cP(C)$,
+  \[
+    \PP_{\Omega, p}\bigl(Q(A \cap C)\bigr) = \PP_{C, p}(Q).
+  \]
+  In particular, $\PP_{\Omega, p}(U \subseteq A) = p^{|U|}$ for every $U \subseteq \Omega$.
+  \item\label{fp:compl} \emph{Complementation:} For any predicate $Q$ on $\cP(\Omega)$, $\PP_{\Omega, p}\bigl(Q(\Omega \setminus A)\bigr) = \PP_{\Omega, 1 - p}(Q)$.
+  \item\label{fp:avoid} \emph{Avoidance of disjoint sets:} For any finite family $\cM$ of pairwise disjoint subsets of $\Omega$,
+  \[
+    \PP_{\Omega, p}\bigl(\forall f \in \cM,\, f \not\subseteq A\bigr) = \prod_{f \in \cM} \bigl(1 - p^{|f|}\bigr).
+  \]
+  \item\label{fp:moments} \emph{Markov and Chebyshev inequalities:} For every real $R > 0$,
+  \[
+    \PP_{\Omega, p}\bigl(|A| \ge R\bigr) \le \frac{p|\Omega|}{R}
+    \qquad\text{and}\qquad
+    \PP_{\Omega, p}\bigl(|A| \le p|\Omega| - R\bigr) \le \frac{|\Omega|\,p(1 - p)}{R^2}.
+  \]
+  \item\label{fp:tails} \emph{Exponential tails:} For every $\gamma \in (0, 1]$,
+  \[
+    \PP_{\Omega, p}\bigl(|A| \ge (p + \gamma)|\Omega|\bigr) \le \exp\!\left(-\frac{\gamma^2}{4}|\Omega|\right)
+    \quad\text{and}\quad
+    \PP_{\Omega, p}\bigl(|A| \le (p - \gamma)|\Omega|\bigr) \le \exp\!\left(-\frac{\gamma^2}{4}|\Omega|\right).
+  \]
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For~\ref{fp:total}, grouping subsets by cardinality and applying the binomial theorem gives $\sum_{A \subseteq \Omega} w_{\Omega, p}(A) = \sum_{j=0}^{|\Omega|} \binom{|\Omega|}{j} p^j (1 - p)^{|\Omega| - j} = (p + 1 - p)^{|\Omega|} = 1$. Part~\ref{fp:union} follows immediately from $w_{\Omega, p}(A) \ge 0$ and~\ref{fp:total}: if $P_1(A)$ or $P_2(A)$ held for every $A \subseteq \Omega$, then $1 \le \PP_{\Omega, p}(P_1) + \PP_{\Omega, p}(P_2)$, a contradiction.
+
+For~\ref{fp:restrict}, the map $(A_1, A_2) \mapsto A_1 \cup A_2$ is a bijection $\cP(C) \times \cP(\Omega \setminus C) \to \cP(\Omega)$ satisfying $(A_1 \cup A_2) \cap C = A_1$ and $w_{\Omega, p}(A_1 \cup A_2) = w_{C, p}(A_1)\,w_{\Omega \setminus C, p}(A_2)$; summing over $A_2 \subseteq \Omega \setminus C$ via~\ref{fp:total} yields the identity. Taking $C = U$ and $Q(A_1) := (A_1 = U)$ gives $\PP_{\Omega, p}(U \subseteq A) = w_{U, p}(U) = p^{|U|}$. Part~\ref{fp:compl} follows from the involution $A \mapsto \Omega \setminus A$ on $\cP(\Omega)$, which swaps $|A|$ and $|\Omega| - |A|$.
+
+For~\ref{fp:avoid}, we induct on $|\cM|$. When $\cM = \emptyset$, both sides equal $1$ by~\ref{fp:total}. If $\cM = \cM' \sqcup \{f_0\}$, then by pairwise disjointness every $f \in \cM'$ is contained in $\Omega \setminus f_0$. Under the decomposition $\cP(\Omega) \cong \cP(f_0) \times \cP(\Omega \setminus f_0)$, the event becomes $(A_1 \neq f_0) \wedge (\forall f \in \cM',\, f \not\subseteq A_2)$, so the sum factors as $\bigl(1 - w_{f_0, p}(f_0)\bigr)\PP_{\Omega \setminus f_0, p}(\forall f \in \cM',\, f \not\subseteq A_2) = (1 - p^{|f_0|})\prod_{f \in \cM'}(1 - p^{|f|})$ by the induction hypothesis.
+
+For~\ref{fp:moments}, writing $|A| = \sum_{x \in \Omega} \1_{x \in A}$ and applying~\ref{fp:restrict} to singletons gives
+\[
+  \sum_{A \subseteq \Omega} w_{\Omega, p}(A)\,|A| = \sum_{x \in \Omega} \PP_{\Omega, p}(x \in A) = p|\Omega|.
+\]
+Similarly, expanding $(|A| - p|\Omega|)^2 = \sum_{x, y \in \Omega} (\1_{x \in A} - p)(\1_{y \in A} - p)$ and applying~\ref{fp:restrict} to $\{x\}$ (for $x = y$, contributing $p(1 - p)^2 + (1 - p)(-p)^2 = p(1 - p)$) and to $\{x, y\}$ (for $x \neq y$, contributing $p^2(1 - p)^2 + 2p(1 - p)(1 - p)(-p) + (1 - p)^2 p^2 = 0$) gives
+\[
+  \sum_{A \subseteq \Omega} w_{\Omega, p}(A)\,\bigl(|A| - p|\Omega|\bigr)^2 = |\Omega|\,p(1 - p)
+\]
+(formalized in \leandecl{Erdos530.sum\_finWeight\_card}{512} and in \leandecl{Erdos530.sum\_finWeight\_variance}{527}). Bounding $R \le |A|$ on $\{|A| \ge R\}$ and $R^2 \le (|A| - p|\Omega|)^2$ on $\{|A| \le p|\Omega| - R\}$ yields the two inequalities.
+
+Finally, for~\ref{fp:tails}, put $t := \gamma/2 \in (0, \frac{1}{2}] \subseteq [0, 1]$. Whenever $|A| \ge (p + \gamma)|\Omega|$ we have $1 \le e^{t(|A| - (p + \gamma)|\Omega|)}$, so by the binomial theorem,
+\begin{align*}
+  \PP_{\Omega, p}\bigl(|A| \ge (p + \gamma)|\Omega|\bigr)
+  &\le e^{-t(p + \gamma)|\Omega|} \sum_{A \subseteq \Omega} (p e^t)^{|A|}(1 - p)^{|\Omega| - |A|} \\
+  &= \Bigl(e^{-t(p + \gamma)}\bigl(1 + p(e^t - 1)\bigr)\Bigr)^{|\Omega|}.
+\end{align*}
+By~\ref{item:E2} and~\ref{item:E1}, together with $p \in [0, 1]$ and $t > 0$, we have $1 + p(e^t - 1) \le 1 + p(t + t^2) \le e^{pt + pt^2} \le e^{pt + t^2}$. Multiplying by $e^{-t(p + \gamma)}$ yields $e^{-t\gamma + t^2} = e^{-\gamma^2/4}$, and raising to the $|\Omega|$-th power proves the upper tail. Applying the upper tail with parameter $1 - p$ to $\Omega \setminus A$ via~\ref{fp:compl} yields the lower tail, since $|A| \le (p - \gamma)|\Omega|$ is equivalent to $|\Omega \setminus A| \ge \bigl((1 - p) + \gamma\bigr)|\Omega|$.
+\end{proof}
+
+\section{Hitting-Set Stability and Single-Container Percolation}\label{sec:percolation}
+
+Given a finite hypergraph $(V, E)$ of rank at most $r$ whose minimum hitting-set (transversal) size is at least $\tau$, suppose we delete each vertex of $V$ independently with probability $\delta$ to form a random set $D \subseteq V$. How likely is the remaining subhypergraph (consisting of edges disjoint from $D$) to admit a hitting set $T \subseteq V \setminus D$ of size at most $(1 - \varepsilon)\tau$? A naive union bound over $T$ introduces a factor of $\binom{|V|}{(1 - \varepsilon)\tau}$, which fails when $|V| \gg \tau$ (in our application $|V| \asymp \sqrt{M}$ while $\tau$ can be as small as $\Theta(\delta\sqrt{M})$). The next lemma eliminates the dependence on $|V|$ altogether by greedily branching along uncovered edges for $\tau$ steps, recording at each step both the index in $\{0, \dots, r - 1\}$ of a vertex hitting the first uncovered edge and a single bit indicating whether that vertex lies in $T$ or in $D$.
+
+\begin{lemma}[Dimension-free hitting-set transcript bound]\label{lem:transcript}
+\formalref{\leandecl{Erdos530.transcriptDecode}{703}, \leandecl{Erdos530.hitting\_set\_drop\_prob}{891}}
+Let $r \ge 1$ and $\tau \ge 1$ be integers, let $s$ be an integer with $0 \le s < \tau$, and let $\delta \in [0, 1]$. Let $V$ be a finite set and let $E \subseteq \cP(V)$ be a family of subsets of $V$ such that:
+\begin{enumerate}[label=\textup{(\alph*)},leftmargin=2.2em,itemsep=2pt]
+  \item $|e| \le r$ for every $e \in E$;
+  \item every hitting set $H \subseteq V$ of $E$ \textup{(}meaning $e \cap H \neq \emptyset$ for all $e \in E$\textup{)} satisfies $|H| \ge \tau$.
+\end{enumerate}
+For $D \subseteq V$, define the event
+\[
+  \Drop_s(D) := \bigl(\exists T \subseteq V \setminus D,\; |T| \le s \;\text{ and }\; \forall e \in E,\, e \cap (T \cup D) \neq \emptyset\bigr).
+\]
+Then
+\begin{equation}\label{eq:drop-sum}
+  \PP_{V, \delta}(\Drop_s) \le \sum_{b = \tau - s}^{\tau} \binom{\tau}{b} r^\tau \delta^b.
+\end{equation}
+Moreover, if $0 < \delta < \varepsilon < 1$ and $\tau - s \ge \varepsilon\tau$, then
+\begin{equation}\label{eq:drop-compact}
+  \PP_{V, \delta}(\Drop_s) \le \left(r\left(\frac{e\delta}{\varepsilon}\right)^{\!\varepsilon}\right)^{\!\tau}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Note first that if $\emptyset \in E$, then no subset $D \subseteq V$ satisfies $\Drop_s(D)$ and both bounds hold trivially; thus we may assume $1 \le |e| \le r$ for every $e \in E$. Fix arbitrary strict linear orders on $V$ and on $E$, and for each $e \in E$ list its elements in increasing order as $v(e, 0) < v(e, 1) < \dots < v(e, |e| - 1)$. Define the transcript alphabet $\Sigma := \{0, 1\} \times \{0, 1, \dots, r - 1\}$.
+
+For any word $\sigma = (\sigma_0, \dots, \sigma_{\tau - 1}) \in \Sigma^\tau$, we define a deterministic decoding procedure for $i = 0, 1, \dots, \tau$ returning either a failure symbol $\bot$ or a pair $(T_i, D_i)$ of subsets of $V$ satisfying $|T_i| + |D_i| = i$ and $|D_i| = b_i(\sigma)$, where $b_i(\sigma) := |\{m \in \{0, \dots, i - 1\} : (\sigma_m)_1 = 1\}|$:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item For $i = 0$, set $(T_0, D_0) := (\emptyset, \emptyset)$.
+  \item For $0 \le i < \tau$, if step $i$ returned $\bot$, return $\bot$. Otherwise $|T_i \cup D_i| \le |T_i| + |D_i| = i < \tau$, so by hypothesis~(b) the set $T_i \cup D_i$ does not hit every edge of $E$. Hence $\cU_i := \{e \in E : e \cap (T_i \cup D_i) = \emptyset\}$ is nonempty; let $e_i$ be its minimum element under the fixed order on $E$. Write $\sigma_i = (\mathrm{tag}_i, j_i)$. If $j_i \ge |e_i|$, return $\bot$; otherwise set $x_i := v(e_i, j_i) \in e_i$. Since $e_i \cap (T_i \cup D_i) = \emptyset$, we have $x_i \notin T_i$ and $x_i \notin D_i$. Put
+  \[
+    (T_{i+1}, D_{i+1}) := \begin{cases}
+      (T_i \cup \{x_i\},\, D_i) & \text{if } \mathrm{tag}_i = 0, \\
+      (T_i,\, D_i \cup \{x_i\}) & \text{if } \mathrm{tag}_i = 1.
+    \end{cases}
+  \]
+  In either case $|T_{i+1}| + |D_{i+1}| = i + 1$ and $|D_{i+1}| = b_{i+1}(\sigma)$.
+\end{itemize}
+If step $\tau$ succeeds, write $\Phi(\sigma) := D_\tau \subseteq V$ and $b(\sigma) := b_\tau(\sigma)$, so that $|\Phi(\sigma)| = b(\sigma)$ and $|T_\tau| = \tau - b(\sigma)$; otherwise set $\Phi(\sigma) := \bot$. Crucially, $\Phi(\sigma)$ depends only on $E$, the fixed orders, and $\sigma$, and not on the random set $D$.
+
+We claim that for every $D \subseteq V$ satisfying $\Drop_s(D)$, there exists $\sigma \in \Sigma^\tau$ with $b(\sigma) \ge \tau - s$, $\Phi(\sigma) \neq \bot$, and $\Phi(\sigma) \subseteq D$. Indeed, fix a witness $T \subseteq V \setminus D$ with $|T| \le s$ such that $T \cup D$ hits every edge of $E$. We choose $\sigma_0, \dots, \sigma_{\tau - 1}$ sequentially so that step $i$ succeeds with $T_i \subseteq T$ and $D_i \subseteq D$ for each $0 \le i \le \tau$. This holds at $i = 0$. Given $(T_i, D_i)$ for $i < \tau$ with $T_i \subseteq T$ and $D_i \subseteq D$, let $e_i = \min\cU_i$ be the edge selected by the decoder. Because $e_i \cap (T \cup D) \neq \emptyset$:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item if $e_i \cap T \neq \emptyset$, choose the least $j_i \in \{0, \dots, |e_i| - 1\}$ with $v(e_i, j_i) \in T$ and set $\sigma_i := (0, j_i)$;
+  \item if $e_i \cap T = \emptyset$, then $e_i \cap D \neq \emptyset$; choose the least $j_i \in \{0, \dots, |e_i| - 1\}$ with $v(e_i, j_i) \in D$ and set $\sigma_i := (1, j_i)$.
+\end{itemize}
+Since $j_i < |e_i| \le r$, we have $\sigma_i \in \Sigma$, and step $i + 1$ succeeds while preserving $T_{i+1} \subseteq T$ and $D_{i+1} \subseteq D$. At $i = \tau$ we obtain $\Phi(\sigma) = D_\tau \subseteq D$ and $|T_\tau| \le |T| \le s$, so $b(\sigma) = \tau - |T_\tau| \ge \tau - s$, proving the claim.
+
+Let $\Sigma_{\ge \tau - s} := \{\sigma \in \Sigma^\tau : b(\sigma) \ge \tau - s \text{ and } \Phi(\sigma) \neq \bot\}$. Applying Lemma~\ref{lem:finprob}\ref{fp:union}--\ref{fp:restrict},
+\[
+  \PP_{V, \delta}(\Drop_s)
+  \le \sum_{\sigma \in \Sigma_{\ge \tau - s}} \PP_{V, \delta}\bigl(\Phi(\sigma) \subseteq D\bigr)
+  = \sum_{\sigma \in \Sigma_{\ge \tau - s}} \delta^{b(\sigma)}
+  \le \sum_{b = \tau - s}^{\tau} \binom{\tau}{b} r^\tau \delta^b,
+\]
+because the number of words $\sigma \in \Sigma^\tau$ with $b(\sigma) = b$ is $\binom{\tau}{b} r^\tau$ (choose the $b$ coordinates with $\mathrm{tag}_i = 1$ and assign all $\tau$ indices in $\{0, \dots, r - 1\}$). This establishes~\eqref{eq:drop-sum}.
+
+Now assume $0 < \delta < \varepsilon < 1$ and $\tau - s \ge \varepsilon\tau$, and set $\mu := \varepsilon/\delta > 1$. For every integer $b \ge \tau - s$ we have $b - \varepsilon\tau \ge 0$, hence $\mu^{b - \varepsilon\tau} \ge 1$ and $\delta^b \le \mu^{-\varepsilon\tau}(\mu\delta)^b = (\delta/\varepsilon)^{\varepsilon\tau}\varepsilon^b$. Summing over $b$, extending to $0 \le b \le \tau$, and applying the binomial theorem and~\ref{item:E1} ($1 + \varepsilon \le e^\varepsilon$) gives
+\[
+  \sum_{b = \tau - s}^{\tau} \binom{\tau}{b} \delta^b
+  \le \left(\frac{\delta}{\varepsilon}\right)^{\!\varepsilon\tau} \sum_{b = 0}^{\tau} \binom{\tau}{b} \varepsilon^b
+  = \left(\frac{\delta}{\varepsilon}\right)^{\!\varepsilon\tau} (1 + \varepsilon)^\tau
+  \le \left(\frac{e\delta}{\varepsilon}\right)^{\!\varepsilon\tau}.
+\]
+Multiplying by $r^\tau$ yields~\eqref{eq:drop-compact}.
+\end{proof}
+
+Next we record the exact first- and second-moment sliding-window identities for a Sidon subset of $[1, M]$---which will also drive our container analysis in Section~\ref{sec:containers}---and deduce a clean explicit form of the Erd\H{o}s--Tur\'an upper bound~\cite{ErTu41}.
+
+\begin{lemma}[Sliding-window identities and Erd\H{o}s--Tur\'an bound]\label{lem:window}
+\formalref{\leandecl{Erdos530.card\_window\_range}{1006}, \leandecl{Erdos530.sum\_winCount}{1010}, \leandecl{Erdos530.sum\_winCount\_sq}{1061}, \leandecl{Erdos530.sum\_winCount\_sq\_lt}{1189}, \leandecl{Erdos530.sidon\_card\_lt\_erdos\_turan}{1204}}
+Let $M \ge 1$ and $w \ge 1$ be integers, and let $S \subseteq [1, M]$ be a Sidon set of cardinality $k = |S|$. Define $D(S) := \{a - a' : a, a' \in S,\, a \neq a'\}$ and $s_t := |S \cap [t, t + w - 1]|$ for $t \in [2 - w, M]$.
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em,itemsep=3pt]
+  \item\label{win:first} $|[2 - w, M]| = M + w - 1$ and $\sum_{t = 2 - w}^{M} s_t = wk$.
+  \item\label{win:second} We have the exact identity
+  \[
+    \sum_{t = 2 - w}^{M} s_t^2
+    = wk + w(w - 1) - 2 \sum_{\substack{1 \le d \le w - 1 \\ d \notin D(S)}} (w - d),
+  \]
+  and in particular $\sum_{t = 2 - w}^{M} s_t^2 < w^2 + wk$.
+  \item\label{win:ET} If $M \ge 16$, then $k < \sqrt{M} + 2M^{1/4}$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For~\ref{win:first}, $|[2 - w, M]| = M - (2 - w) + 1 = M + w - 1$. Interchanging the order of summation gives $\sum_{t = 2 - w}^{M} s_t = \sum_{a \in S} |\{t \in [2 - w, M] : a - w + 1 \le t \le a\}| = wk$, since $[a - w + 1, a] \subseteq [2 - w, M]$ has cardinality $w$ for every $a \in [1, M]$.
+
+For~\ref{win:second}, expand $s_t^2 = \sum_{a, a' \in S} \1_{a, a' \in [t, t + w - 1]}$ and interchange sums. The diagonal $a = a'$ contributes $wk$. For $a, a' \in S$ with $a \neq a'$, we have $a, a' \in [t, t + w - 1]$ if and only if $\max(a, a') - w + 1 \le t \le \min(a, a')$; every such $t$ automatically lies in $[2 - w, M]$, so the number of such indices $t$ is $w - |a - a'|$ when $1 \le |a - a'| \le w - 1$ and $0$ otherwise. Splitting into $a > a'$ and $a < a'$ and using uniqueness of nonzero differences in $S$, each $d \in [1, w - 1] \cap D(S)$ occurs once with $a - a' = d$ and once with $a' - a = d$, while $d \notin D(S)$ occurs not at all. Since $2\sum_{d = 1}^{w - 1} (w - d) = w(w - 1)$ (including for $w = 1$, when the sum is empty), we obtain
+\[
+  \sum_{t = 2 - w}^{M} s_t^2
+  = wk + 2 \sum_{\substack{1 \le d \le w - 1 \\ d \in D(S)}} (w - d)
+  = wk + w(w - 1) - 2 \sum_{\substack{1 \le d \le w - 1 \\ d \notin D(S)}} (w - d).
+\]
+Since each summand $w - d$ is nonnegative and $w \ge 1$, the right-hand side is at most $wk + w(w - 1) = w^2 + w(k - 1) < w^2 + wk$ (valid also for $k = 0$, as $w^2 - w < w^2$).
+
+For~\ref{win:ET}, assume $M \ge 16$, so $\sqrt{M} \ge 4$. We first note the coarse bound $k \le 2\sqrt{M}$: the map $(a, a') \mapsto a - a'$ injects $\{(a, a') \in S^2 : a > a'\}$ into $[1, M - 1]$, so $k(k - 1)/2 \le M - 1 < M$; if $k > 2\sqrt{M}$, then $k - 1 > 2\sqrt{M} - 1 \ge \frac{7}{4}\sqrt{M}$ and hence $k(k - 1) > \frac{7}{2}M > 2M$, a contradiction. Now set $w := \lfloor M^{3/4}\rfloor + 1 \ge 1$, so $M^{3/4} < w$ and $w - 1 \le M^{3/4}$. Combining~\ref{win:first}, \ref{win:second}, and Cauchy--Schwarz~\ref{item:E3} yields $(wk)^2/(M + w - 1) \le \sum_{t = 2 - w}^{M} s_t^2 < w^2 + wk$. Dividing by $w^2$ and multiplying by $M + w - 1$,
+\begin{align*}
+  k^2 < (M + w - 1)\left(1 + \frac{k}{w}\right)
+  &= (M + w - 1) + \frac{kM}{w} + \frac{k(w - 1)}{w} \\
+  &\le M + M^{3/4} + \frac{2M^{1/2}\cdot M}{M^{3/4}} + 2M^{1/2}
+   = M + 3M^{3/4} + 2M^{1/2},
+\end{align*}
+which is strictly less than $M + 4M^{3/4} + 4M^{1/2} = (M^{1/2} + 2M^{1/4})^2$. Taking square roots completes the proof.
+\end{proof}
+
+Combining Lemma~\ref{lem:finprob}\ref{fp:tails}, Lemma~\ref{lem:transcript}, and Lemma~\ref{lem:window}\ref{win:ET} yields an exponential upper bound on the probability that any fixed container $C \subseteq [1, M]$ of size at most $(1 + K\delta)\sqrt{M}$ retains a Sidon subset of size $\lceil(1 - \tau)\sqrt{M}\rceil$ after $(1 - \delta)$-percolation.
+
+\begin{proposition}[Single-container percolation bound]\label{prop:single-container}
+\formalref{\leandecl{Erdos530.fourth\_root\_bound}{1330}, \leandecl{Erdos530.transcript\_base\_le\_half}{1359}, \leandecl{Erdos530.single\_container\_percolation}{1397}}
+With the constants of~\eqref{eq:constants}--\eqref{eq:N0}, let $M \ge N_0$ be an integer, set $k_0 := \lceil(1 - \tau)\sqrt{M}\rceil$, and let $C \subseteq [1, M]$ satisfy $|C| \le (1 + K\delta)\sqrt{M}$. For $A \subseteq [1, M]$, let $\mathrm{HasLargeSidon}_C(A)$ denote the event that $A \cap C$ contains a Sidon subset $S$ with $|S| \ge k_0$. Then
+\[
+  \PP_{[1, M],\, 1 - \delta}\bigl(\mathrm{HasLargeSidon}_C\bigr)
+  \le 2\exp\!\left(-\frac{\delta^2}{2048}\sqrt{M}\right).
+\]
+\end{proposition}
+
+\begin{proof}
+By Lemma~\ref{lem:finprob}\ref{fp:restrict}, $\PP_{[1, M],\, 1 - \delta}(\mathrm{HasLargeSidon}_C) = \PP_{C,\, 1 - \delta}(Q)$, where $Q(A_1)$ asserts that $A_1 \subseteq C$ contains a Sidon subset of size at least $k_0$. Put $n := |C|$.
+
+\medskip
+\noindent\emph{Case 1: $n \le \bigl(1 + \frac{1}{4}\delta\bigr)\sqrt{M}$.}
+If $n < k_0$, then $Q(A_1)$ never holds and $\PP_{C,\, 1 - \delta}(Q) = 0$. Otherwise $k_0 \le n \le (1 + \frac{1}{4}\delta)\sqrt{M}$, so $n \ge (1 - \frac{5}{8}\delta)\sqrt{M} \ge \frac{1}{2}\sqrt{M}$. Since $1 - \frac{15}{16}\delta > 0$,
+\begin{align*}
+  \bigl((1 - \delta) + \tfrac{1}{16}\delta\bigr)n
+  &\le \left(1 - \frac{15}{16}\delta\right)\left(1 + \frac{1}{4}\delta\right)\sqrt{M} \\
+  &= \left(1 - \frac{11}{16}\delta - \frac{15}{64}\delta^2\right)\sqrt{M}
+   < \left(1 - \frac{5}{8}\delta\right)\sqrt{M} \le k_0.
+\end{align*}
+Thus $Q(A_1)$ implies $|A_1| \ge k_0 > \bigl((1 - \delta) + \frac{1}{16}\delta\bigr)n$. Applying Lemma~\ref{lem:finprob}\ref{fp:union} and~\ref{fp:tails} with $\gamma := \frac{1}{16}\delta \in (0, 1]$ gives
+\[
+  \PP_{C,\, 1 - \delta}(Q)
+  \le \exp\!\left(-\frac{(\delta/16)^2}{4}n\right)
+  = \exp\!\left(-\frac{\delta^2}{1024}n\right)
+  \le \exp\!\left(-\frac{\delta^2}{2048}\sqrt{M}\right).
+\]
+
+\medskip
+\noindent\emph{Case 2: $\bigl(1 + \frac{1}{4}\delta\bigr)\sqrt{M} < n \le (1 + K\delta)\sqrt{M}$.}
+Write $n = (1 + u\delta)\sqrt{M}$, so that $\frac{1}{4} < u \le K$. By Lemma~\ref{lem:finprob}\ref{fp:compl}, $\PP_{C,\, 1 - \delta}(Q) = \PP_{C, \delta}(\widetilde{Q})$, where $\widetilde{Q}(D) := Q(C \setminus D)$. Every $D \subseteq C$ satisfying $\widetilde{Q}(D)$ satisfies at least one of the two events
+\[
+  \cB_1(D) := \bigl(|D| \le \tfrac{15}{16}\delta n\bigr), \qquad
+  \cB_2(D) := \bigl(|D| > \tfrac{15}{16}\delta n \;\text{ and }\; \widetilde{Q}(D)\bigr).
+\]
+Since $n > \sqrt{M}$, Lemma~\ref{lem:finprob}\ref{fp:tails} with $p = \delta$ and $\gamma = \frac{1}{16}\delta \in (0, 1]$ yields
+\[
+  \PP_{C, \delta}(\cB_1)
+  \le \exp\!\left(-\frac{\delta^2}{1024}n\right)
+  \le \exp\!\left(-\frac{\delta^2}{1024}\sqrt{M}\right)
+  \le \exp\!\left(-\frac{\delta^2}{2048}\sqrt{M}\right).
+\]
+
+To bound $\PP_{C, \delta}(\cB_2)$, consider the Sidon-violation hypergraph on $C$ with edge set
+\[
+  E := \Bigl\{\{a, b, c, d\} : a, b, c, d \in C,\; a + b = c + d,\; \neg\bigl((a = c \wedge b = d) \vee (a = d \wedge b = c)\bigr)\Bigr\}.
+\]
+Every $e \in E$ has $1 \le |e| \le 4$ (in fact $3 \le |e| \le 4$), and a subset $S \subseteq C$ is Sidon if and only if it contains no edge of $E$, i.e., if and only if $H := C \setminus S$ hits every edge of $E$.
+
+Set $m_M := \lfloor\sqrt{M} + 2M^{1/4}\rfloor$ and $\tau_C := n - m_M$. Because $M \ge N_0 = 2^{300}\delta^{-28} \ge 2^{24}\delta^{-4}$, we have $M \ge 16$, $2M^{1/4} \le \frac{1}{32}\delta\sqrt{M}$, and $\frac{7}{32}\delta\sqrt{M} \ge \frac{7}{32}\cdot 2^{150}\delta^{-13} > 1$. Therefore:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item $\tau_C \ge (1 + u\delta)\sqrt{M} - (\sqrt{M} + 2M^{1/4}) \ge \bigl(u - \frac{1}{32}\bigr)\delta\sqrt{M} > \frac{7}{32}\delta\sqrt{M} > 1$, so $\tau_C \ge 1$;
+  \item since $2M^{1/4} \ge 4 > 1$, we have $m_M > \sqrt{M} + 2M^{1/4} - 1 > \sqrt{M}$ and hence $\tau_C < n - \sqrt{M} = u\delta\sqrt{M} \le K\delta\sqrt{M}$;
+  \item for any hitting set $H \subseteq C$ of $E$, the complement $C \setminus H \subseteq [1, M]$ is Sidon, so Lemma~\ref{lem:window}\ref{win:ET} implies $|C \setminus H| < \sqrt{M} + 2M^{1/4}$, whence $|C \setminus H| \le m_M$ and $|H| \ge n - m_M = \tau_C$.
+\end{itemize}
+Now suppose $D \subseteq C$ satisfies $\cB_2(D)$, and pick a Sidon subset $S \subseteq C \setminus D$ with $|S| \ge k_0 \ge (1 - \frac{5}{8}\delta)\sqrt{M}$. Put $T := (C \setminus D) \setminus S \subseteq C \setminus D$. Then $T \cup D = C \setminus S$ hits every edge of $E$, and
+\begin{align*}
+  |T| = n - |D| - |S|
+  &< \left(1 - \frac{15}{16}\delta\right)(1 + u\delta)\sqrt{M} - \left(1 - \frac{5}{8}\delta\right)\sqrt{M} \\
+  &= \left(u - \frac{5}{16} - \frac{15}{16}u\delta\right)\delta\sqrt{M}
+   < \left(u - \frac{5}{16}\right)\delta\sqrt{M}.
+\end{align*}
+If $u \le \frac{5}{16}$, the right-hand side is nonpositive, contradicting $|T| \ge 0$, so $\PP_{C, \delta}(\cB_2) = 0$. Assume therefore that $u > \frac{5}{16}$, and define the integer $s := \bigl\lfloor(u - \frac{5}{16})\delta\sqrt{M}\bigr\rfloor \ge 0$. Then $|T| \le s$, so $\Drop_s(D)$ holds for $(C, E)$. Moreover,
+\[
+  \tau_C - s \ge \left(u - \frac{1}{32}\right)\delta\sqrt{M} - \left(u - \frac{5}{16}\right)\delta\sqrt{M} = \frac{9}{32}\delta\sqrt{M} > 0,
+\]
+so $0 \le s < \tau_C$, and since $\tau_C < K\delta\sqrt{M}$ we obtain
+\[
+  \frac{\tau_C - s}{\tau_C} > \frac{\frac{9}{32}\delta\sqrt{M}}{K\delta\sqrt{M}} = \frac{9}{32K} > \frac{1}{4K} = \varepsilon.
+\]
+Clearly $0 < \delta = 2^{-1{,}050{,}000} < \varepsilon = \frac{1}{336{,}000} < 1$. Applying Lemma~\ref{lem:transcript} with $r = 4$ yields
+\[
+  \PP_{C, \delta}(\cB_2) \le \PP_{C, \delta}(\Drop_s) \le \Bigl(4\bigl(m_\varepsilon e\delta\bigr)^{1/m_\varepsilon}\Bigr)^{\!\tau_C}.
+\]
+Using $e < 3$ from~\ref{item:E2} and $m_\varepsilon = 336{,}000$, we check that $4(m_\varepsilon e\delta)^{1/m_\varepsilon} \le \frac{1}{2}$ by raising $8(m_\varepsilon e\delta)^{1/m_\varepsilon}$ to the $m_\varepsilon$-th power:
+\[
+  8^{m_\varepsilon} m_\varepsilon e\delta
+  < 2^{3 \cdot 336{,}000}\cdot (336{,}000 \cdot 3)\cdot 2^{-1{,}050{,}000}
+  = 1{,}008{,}000 \cdot 2^{-42{,}000}
+  < 2^{20 - 42{,}000} = 2^{-41{,}980} < 1.
+\]
+Since $\tau_C > \frac{7}{32}\delta\sqrt{M}$ and $\log 2 > \frac{1}{2}$ from~\ref{item:E2} (so $\frac{7\log 2}{32}\delta > \frac{7}{64}\delta > \frac{\delta^2}{2048}$), it follows that
+\[
+  \PP_{C, \delta}(\cB_2)
+  \le 2^{-\tau_C}
+  \le \exp\!\left(-\frac{7\log 2}{32}\delta\sqrt{M}\right)
+  \le \exp\!\left(-\frac{\delta^2}{2048}\sqrt{M}\right).
+\]
+Summing the bounds on $\cB_1$ and $\cB_2$ by Lemma~\ref{lem:finprob}\ref{fp:union} completes the proof.
+\end{proof}
+
+\section{Sub-Exponential Degree-One Containers for Near-Extremal Sidon Sets}\label{sec:containers}
+
+In this section we construct, for each integer $M \ge N_0$, a deterministic container family $\cC_M \subseteq \cP([1, M])$ of sub-exponential size $|\cC_M| \le \exp\bigl(1024\,\delta^{-1/3}M^{5/12}\bigr)$ such that every container $C \in \cC_M$ has size at most $(1 + K\delta)\sqrt{M}$ and every Sidon set $S \subseteq [1, M]$ of cardinality $k_0 := \lceil(1 - \tau)\sqrt{M}\rceil$ is contained in some $C \in \cC_M$.
+
+Before entering the calculations, let us summarize the four-step structure of the argument for a fixed Sidon set $S \subseteq [1, M]$ of size $k_0$:
+\begin{enumerate}[label=\textup{Step~\arabic*.},leftmargin=3.6em,itemsep=2pt]
+  \item \emph{Sub-interval uniformity} (Lemma~\ref{lem:uniform}): bounding the variance of window counts of length $h_0 := \lfloor\tau M\rfloor$ shows that $|S \cap J| = \frac{|J|}{M}k_0 + O\bigl(\tau\sqrt{M} + \sqrt{\tau|J|}\bigr)$ on every sub-interval $J \subseteq [1, M]$.
+  \item \emph{Weighted missing differences} (Lemma~\ref{lem:missing-diff}): at the larger window length $h := \lfloor\eta M\rfloor$ with $\eta = 3600\tau$, comparing the window counts $s_t$ with the boundary-ramp profile $g_t = |[t, t + h - 1] \cap [1, M]|/h$ via Step~1 and Cauchy--Schwarz bounds $\sum_{1 \le d < h,\, d \notin D(S)} (1 - d/h)$ by $\frac{1}{5}\eta^2 M$. Choosing $\eta/\tau = 3600 \gg 1$ makes the boundary error from Step~1 negligible compared to the gap between $\frac{1}{6}$ and $\frac{1}{5}$.
+  \item \emph{Few low-representation points} (Lemma~\ref{lem:badset}): for points $x \in [1, \lceil M/2\rceil] \setminus S$ with $R_S(x) < \varepsilon_0\sqrt{M}$, almost all of the tent-weighted mass of positive differences $a - x \in [1, h - 1]$ ($a \in S$) is forced onto missing differences $d \notin D(S)$; Cauchy--Schwarz against Step~2 bounds the number of such $x$ by $\frac{525}{29}\eta\sqrt{M}$, and reflection $z \mapsto M + 1 - z$ handles the right half of $[1, M]$.
+  \item \emph{Random fingerprint} (Lemma~\ref{lem:containers}): outside $S \cup B(S)$, every $x \in [1, M]$ generates $\Omega(\delta\sqrt{M})$ pairwise disjoint Sidon-violating subsets of $S$ of size at most $3$, so a random subset $T \subseteq S$ of size at most $t_M = O_\delta\bigl(M^{1/3}(\log M)^{1/3}\bigr)$ traps $C_1(T)$ inside $S \cup B(S)$ with positive probability.
+\end{enumerate}
+
+Throughout Lemmas~\ref{lem:uniform}--\ref{lem:badset}, fix the constants of~\eqref{eq:constants}--\eqref{eq:N0}, let $M \ge N_0$ be an integer, and let $S \subseteq [1, M]$ be a Sidon set of cardinality $k_0 := \lceil(1 - \tau)\sqrt{M}\rceil$. Set
+\[
+  h_0 := \lfloor\tau M\rfloor, \qquad
+  h := \lfloor\eta M\rfloor = \lfloor 3600\,\tau M\rfloor, \qquad
+  D := D(S) = \{a - a' : a, a' \in S,\, a \neq a'\}.
+\]
+From $M \ge N_0 = 2^{300}\delta^{-28}$ and $\tau = \frac{5}{8}\delta < 2^{-1{,}050{,}000} < 10^{-6}$, we immediately obtain the following parameter bounds (recorded in Lean as \leandecl{Erdos530.range\_bounds}{1652} and \leandecl{Erdos530.k{\textsubscript{0}}\_bounds}{1704}):
+\begin{enumerate}[label=\textup{(R\arabic*)},leftmargin=2.8em,itemsep=2pt]
+  \item\label{item:R1} $\tau M \ge 10^{10}$, $\tau^2\sqrt{M} \ge 10^5$, $\frac{2}{M} < 10^{-10}\eta$, and $\eta = 2250\,\delta < 2^{12 - 1{,}050{,}000} < \frac{1}{4}$.
+  \item\label{item:R2} $10^{10} \le h_0 \le \tau M$ with $h_0 > \tau M - 1 \ge \frac{1}{2}\tau M$, and $10^{13} \le h \le \eta M < \frac{1}{4}M$ with $h > \eta M - 1$.
+  \item\label{item:R3} $(1 - \tau)\sqrt{M} \le k_0 < \sqrt{M}$, since $\tau\sqrt{M} \ge \frac{5}{8}\cdot 2^{150}\delta^{-13} > 1$ implies $k_0 < (1 - \tau)\sqrt{M} + 1 < \sqrt{M}$.
+\end{enumerate}
+
+\begin{lemma}[Sub-interval uniformity of $S$]\label{lem:uniform}
+\formalref{\leandecl{Erdos530.sidon\_interval\_uniform}{1716}}
+For every integer $r \ge 1$ and every integer $x_0$ with $[x_0, x_0 + r - 1] \subseteq [1, M]$,
+\begin{align*}
+  \frac{r - h_0 + 1}{M + h_0 - 1}\,k_0 - \frac{7}{4}\sqrt{\tau r}
+  &\le \bigl|S \cap [x_0, x_0 + r - 1]\bigr| \\
+  &\le \frac{r + h_0 - 1}{M + h_0 - 1}\,k_0 + \frac{7}{4}\sqrt{\tau(r + h_0 - 1)}.
+\end{align*}
+\end{lemma}
+
+\begin{proof}
+For $t \in [2 - h_0, M]$, set $u_t := |S \cap [t, t + h_0 - 1]|$, and let $\bar{u} := \frac{h_0 k_0}{M + h_0 - 1}$. By Lemma~\ref{lem:window}\ref{win:first}--\ref{win:second} with $w = h_0$,
+\[
+  V_0 := \sum_{t = 2 - h_0}^{M} (u_t - \bar{u})^2
+  = \sum_{t = 2 - h_0}^{M} u_t^2 - \frac{(h_0 k_0)^2}{M + h_0 - 1}
+  \le h_0^2\left(1 - \frac{k_0^2}{M + h_0 - 1}\right) + h_0 k_0.
+\]
+Since $k_0^2 \ge (1 - \tau)^2 M$ and $M + h_0 - 1 < M + h_0 \le (1 + \tau)M$, we have
+\[
+  1 - \frac{k_0^2}{M + h_0 - 1}
+  \le 1 - \frac{(1 - \tau)^2}{1 + \tau}
+  = \frac{3\tau - \tau^2}{1 + \tau}
+  \le 3\tau.
+\]
+By~\ref{item:R1}--\ref{item:R3}, we also have $k_0 < \sqrt{M} \le \frac{1}{200}\tau^2 M \le \frac{1}{100}\tau h_0$ (as $\tau^2\sqrt{M} \ge 10^5 > 200$). Hence
+\[
+  V_0 \le \frac{301}{100}\,\tau h_0^2 < \frac{49}{16}\,\tau h_0^2,
+\]
+so $\sqrt{V_0}/h_0 \le \frac{7}{4}\sqrt{\tau}$.
+
+Set $J := [x_0, x_0 + r - 1] \subseteq [1, M]$. For the upper bound, let $I^+ := [x_0 - h_0 + 1, x_0 + r - 1] \subseteq [2 - h_0, M]$, of size $|I^+| = r + h_0 - 1 \ge 1$. Every $a \in S \cap J$ satisfies $[a - h_0 + 1, a] \subseteq I^+$ and thus contributes $h_0$ to $\sum_{t \in I^+} u_t$, while elements of $S \setminus J$ contribute nonnegatively. By Cauchy--Schwarz~\ref{item:E3},
+\[
+  h_0 |S \cap J|
+  \le \sum_{t \in I^+} u_t
+  = |I^+|\bar{u} + \sum_{t \in I^+} (u_t - \bar{u})
+  \le |I^+|\bar{u} + \sqrt{|I^+| V_0},
+\]
+and dividing by $h_0 > 0$ gives the upper bound.
+
+For the lower bound, if $r \le h_0 - 1$ then $r - h_0 + 1 \le 0$ and the left-hand side is nonpositive, while $|S \cap J| \ge 0$. If $r \ge h_0$, set $I^- := [x_0, x_0 + r - h_0] \subseteq [1, M] \subseteq [2 - h_0, M]$, so $1 \le |I^-| = r - h_0 + 1 \le r$. For every $t \in I^-$ we have $[t, t + h_0 - 1] \subseteq J$, so only elements $a \in S \cap J$ contribute to $\sum_{t \in I^-} u_t$, and each contributes at most $h_0$. Applying Cauchy--Schwarz~\ref{item:E3} again,
+\[
+  h_0 |S \cap J|
+  \ge \sum_{t \in I^-} u_t
+  = |I^-|\bar{u} + \sum_{t \in I^-} (u_t - \bar{u})
+  \ge |I^-|\bar{u} - \sqrt{|I^-| V_0}
+  \ge (r - h_0 + 1)\bar{u} - \sqrt{r V_0},
+\]
+and dividing by $h_0$ yields the lower bound.
+\end{proof}
+
+\begin{lemma}[One-sided weighted missing-difference bound]\label{lem:missing-diff}
+\formalref{\leandecl{Erdos530.missing\_diff\_weighted\_le}{1959}}
+We have
+\[
+  \sum_{\substack{1 \le d \le h - 1 \\ d \notin D}} \left(1 - \frac{d}{h}\right)
+  \le \frac{1}{5}\,\eta^2 M.
+\]
+\end{lemma}
+
+\begin{proof}
+For each $t \in [2 - h, M]$, define $s_t := |S \cap [t, t + h - 1]|$ and $g_t := \frac{1}{h}\bigl|[t, t + h - 1] \cap [1, M]\bigr|$. Since $2 \le h < M/4$, the index interval $[2 - h, M]$ partitions into three disjoint blocks:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item the \emph{left ramp} $t \in [2 - h, 0]$, where $u := t + h - 1$ runs over $[1, h - 1]$, $g_t = u/h$, and $s_t = |S \cap [1, u]|$;
+  \item the \emph{interior} $t \in [1, M - h + 1]$ ($M - h + 1$ terms), where $[t, t + h - 1] \subseteq [1, M]$ and $g_t = 1$;
+  \item the \emph{right ramp} $t \in [M - h + 2, M]$, where $u := M - t + 1$ runs over $[1, h - 1]$, $g_t = u/h$, and $s_t = |S \cap [M - u + 1, M]|$.
+\end{itemize}
+
+\medskip
+\noindent\emph{Upper bound on $\sum g_t^2$.}
+Using $\sum_{u=1}^{h-1} u^2 = \frac{1}{6}(h - 1)h(2h - 1)$, we compute directly
+\[
+  \sum_{t = 2 - h}^{M} g_t^2
+  = (M - h + 1) + \frac{2}{h^2}\cdot\frac{(h - 1)h(2h - 1)}{6}
+  = M - \frac{h}{3} + \frac{1}{3h}.
+\]
+Since $h > \eta M - 1$ and $h \ge 2$, we have $-\frac{h}{3} + \frac{1}{3h} < -\frac{\eta M}{3} + \frac{1}{3} + \frac{1}{6} < -\frac{\eta M}{3} + 1$. Since $1 - \frac{\eta}{3} > \frac{1}{2}$ by~\ref{item:R1},
+\begin{equation}\label{eq:sum-g2}
+  0 < \sum_{t = 2 - h}^{M} g_t^2
+  < M\left(1 - \frac{\eta}{3}\right) + 1
+  < M\left(1 - \frac{\eta}{3}\right)\left(1 + \frac{2}{M}\right).
+\end{equation}
+
+\medskip
+\noindent\emph{Lower bound on $\sum g_t s_t$.}
+By Lemma~\ref{lem:window}\ref{win:first}, $\sum_{t = 2 - h}^{M} s_t = h k_0$, and on the interior $1 - g_t = 0$, so
+\[
+  \sum_{t = 2 - h}^{M} (1 - g_t)s_t
+  = \sum_{u = 1}^{h - 1} \frac{h - u}{h}\Bigl(\bigl|S \cap [1, u]\bigr| + \bigl|S \cap [M - u + 1, M]\bigr|\Bigr).
+\]
+For every $u \in [1, h - 1]$, applying the upper bound of Lemma~\ref{lem:uniform} to $[1, u]$ and $[M - u + 1, M]$ (noting $M + h_0 - 1 \ge M$ and $u + h_0 - 1 \le h + h_0$) yields
+\[
+  \bigl|S \cap [1, u]\bigr| + \bigl|S \cap [M - u + 1, M]\bigr|
+  \le \frac{2(u + h_0)}{M}\,k_0 + \frac{7}{2}\sqrt{\tau(h + h_0)}.
+\]
+Summing against $(h - u)/h$ and using $\sum_{u=1}^{h-1} (h - u)u = \frac{1}{6}h(h^2 - 1) \le \frac{1}{6}h^3$ and $\sum_{u=1}^{h-1} (h - u) = \frac{1}{2}h(h - 1) \le \frac{1}{2}h^2$, we bound the three resulting terms separately:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em,itemsep=2pt]
+  \item $\frac{2k_0}{hM}\sum_{u=1}^{h-1}(h - u)u \le \frac{h^2 k_0}{3M} \le \frac{1}{3}\,\eta h k_0$, since $h \le \eta M$;
+  \item $\frac{2h_0 k_0}{hM}\sum_{u=1}^{h-1}(h - u) \le \frac{h h_0 k_0}{M} \le \tau h k_0 = \frac{1}{3600}\,\eta h k_0$, since $h_0 \le \tau M = \frac{\eta}{3600}M$;
+  \item $\frac{7}{2h}\sqrt{\tau(h + h_0)}\sum_{u=1}^{h-1}(h - u) \le \frac{7}{4}h\sqrt{\tau(h + h_0)}$. Since $h + h_0 \le (\eta + \tau)M = \frac{3601}{3600}\eta M$, $\sqrt{3601/3600} \le \frac{3601}{3600}$, $\tau\eta = (\eta/60)^2$, and $\sqrt{M} \le k_0/(1 - \tau) \le \frac{10^6}{999{,}999}k_0$ (as $\tau < 10^{-6}$), this term is at most
+  \[
+    \left(\frac{7}{4}\cdot\frac{3601}{3600}\cdot\frac{1}{60}\cdot\frac{10^6}{999{,}999}\right)\eta h k_0.
+  \]
+\end{enumerate}
+Since $\frac{1}{3600} + \frac{7 \cdot 3601 \cdot 10^6}{4 \cdot 3600 \cdot 60 \cdot 999{,}999} < \frac{3}{100}$ (numerically $0.029453\ldots < 0.03$), combining the three bounds yields
+\begin{equation}\label{eq:sum-gs}
+  \sum_{t = 2 - h}^{M} g_t s_t
+  = h k_0 - \sum_{t = 2 - h}^{M} (1 - g_t)s_t
+  \ge h k_0\left(1 - \left(\frac{1}{3} + \frac{3}{100}\right)\eta\right) > 0.
+\end{equation}
+
+\medskip
+\noindent\emph{Cauchy--Schwarz.}
+For $\xi = \frac{3}{100}$, the polynomial identity
+\[
+  \bigl(1 - (\tfrac{1}{3} + \xi)\eta\bigr)^2 - \bigl(1 - \tfrac{1}{3}\eta\bigr)\bigl(1 - (\tfrac{1}{3} + 2\xi)\eta\bigr) = \xi^2\eta^2 \ge 0
+\]
+implies $\bigl(1 - (\frac{1}{3} + \frac{3}{100})\eta\bigr)^2/(1 - \frac{1}{3}\eta) \ge 1 - (\frac{1}{3} + \frac{6}{100})\eta$. Also $k_0^2 \ge (1 - \tau)^2 M \ge (1 - 2\tau)M = (1 - \frac{2}{3600}\eta)M$ and $(1 + \frac{2}{M})^{-1} \ge 1 - \frac{2}{M}$. Combining~\eqref{eq:sum-g2}, \eqref{eq:sum-gs}, and Cauchy--Schwarz~\ref{item:E3} $\bigl(\sum g_t s_t\bigr)^2 \le \bigl(\sum g_t^2\bigr)\bigl(\sum s_t^2\bigr)$ gives
+\begin{align*}
+  \sum_{t = 2 - h}^{M} s_t^2
+  &\ge h^2\left(1 - \frac{2}{3600}\eta\right)\left(1 - \left(\frac{1}{3} + \frac{6}{100}\right)\eta\right)\left(1 - \frac{2}{M}\right) \\
+  &\ge h^2\left(1 - \left(\frac{1}{3} + \frac{6}{100} + \frac{2}{3600}\right)\eta - \frac{2}{M}\right),
+\end{align*}
+since $(1 - \alpha)(1 - \beta)(1 - \gamma) \ge 1 - \alpha - \beta - \gamma$ for $\alpha, \beta, \gamma \in [0, \frac{1}{2}]$. Using $\frac{2}{M} < 10^{-10}\eta$ from~\ref{item:R1} and $\frac{1}{3} + \frac{6}{100} + \frac{2}{3600} + 10^{-10} < \frac{395}{1000}$, we get $\sum_{t = 2 - h}^{M} s_t^2 \ge h^2\bigl(1 - \frac{395}{1000}\eta\bigr)$.
+
+Substituting this lower bound into Lemma~\ref{lem:window}\ref{win:second} with $w = h$ and dividing by $2h > 0$,
+\[
+  \sum_{\substack{1 \le d \le h - 1 \\ d \notin D}} \left(1 - \frac{d}{h}\right)
+  = \frac{h(h - 1) + h k_0 - \sum_{t = 2 - h}^{M} s_t^2}{2h}
+  \le \frac{395}{2000}\,\eta h + \frac{k_0}{2}.
+\]
+Since $h \le \eta M$ and, by~\ref{item:R1} and~\ref{item:R3}, $\frac{1}{2}k_0 < \frac{1}{2}\sqrt{M} \le \frac{1}{1000}\eta^2 M$ (as $\eta^2\sqrt{M} = 3600^2\tau^2\sqrt{M} \ge 3600^2 \cdot 10^5 > 500$), the right-hand side is at most $\frac{397}{2000}\eta^2 M < \frac{1}{5}\eta^2 M$.
+\end{proof}
+
+\begin{lemma}[Bound on the low-representation exceptional set]\label{lem:badset}
+\formalref{\leandecl{Erdos530.badSet\_left\_card\_le}{2356}, \leandecl{Erdos530.badSet\_card\_lt}{2815}}
+For each $x \in \Z$, let $R_S(x) := \bigl|\{(a_1, a_2, a_3) \in S^3 : a_1 + a_2 - a_3 = x\}\bigr|$, and define
+\[
+  B(S) := \bigl\{x \in [1, M] \setminus S : R_S(x) < \varepsilon_0\sqrt{M}\bigr\},
+\]
+where $\varepsilon_0 = \frac{\eta}{200} = \frac{45}{4}\delta$. Then
+\[
+  |B(S)| < 37\,\eta\sqrt{M} = 83{,}250\,\delta\sqrt{M}.
+\]
+\end{lemma}
+
+\begin{proof}
+We first prove that for every Sidon set $S \subseteq [1, M]$ of size $k_0$, the left half $B_L := B(S) \cap \bigl[1, \lceil M/2\rceil\bigr]$ has cardinality $b_L := |B_L| \le \frac{525}{29}\eta\sqrt{M}$. Assume $b_L \ge 1$ (otherwise there is nothing to show). For every $x \in [1, \lceil M/2\rceil]$ and $r \in [1, h - 1]$, since $h < M/4$ we have $2 \le x + 1 \le x + r \le \frac{M + 1}{2} + h - 1 < M$, so $[x + 1, x + r] \subseteq [1, M]$. For each $d \in [1, h - 1]$, put $w(d) := 1 - d/h \in (0, 1)$ and
+\[
+  f(d) := \bigl|\{(x, a) \in B_L \times S : a - x = d\}\bigr|.
+\]
+
+\medskip
+\noindent\emph{Lower bound on $\sum_{d=1}^{h-1} w(d)f(d)$.}
+A pair $(x, a) \in B_L \times S$ satisfies $a \in [x + 1, x + r]$ (with $1 \le r \le h - 1$) if and only if $1 \le d := a - x \le r$, which occurs for $h - d = h\,w(d)$ values of $r$. Applying the lower bound of Lemma~\ref{lem:uniform} to $[x + 1, x + r]$ (with $\sqrt{r} \le \sqrt{h} \le \sqrt{\eta M}$) gives
+\begin{align*}
+  \sum_{d = 1}^{h - 1} w(d)f(d)
+  &= \sum_{x \in B_L} \frac{1}{h} \sum_{r = 1}^{h - 1} \bigl|S \cap [x + 1, x + r]\bigr| \\
+  &\ge \sum_{x \in B_L} \frac{1}{h} \sum_{r = 1}^{h - 1} \left(\frac{r - h_0 + 1}{M + h_0 - 1}\,k_0 - \frac{7}{4}\sqrt{\tau\eta M}\right).
+\end{align*}
+Here $\frac{1}{h}\sum_{r=1}^{h-1}(r - h_0 + 1) = \frac{h - 1}{2} - \frac{h - 1}{h}(h_0 - 1) \ge \frac{h - 1}{2} - h_0$. By~\ref{item:R2}, $h > \eta M - 1$, $h_0 \le \frac{\eta}{3600}M$, and $(\eta M)^{-1} \le 10^{-13} < 10^{-10}$, so $\frac{h - 1}{2} - h_0 > \bigl(\frac{1}{2} - \frac{1}{3600} - 10^{-10}\bigr)\eta M$. Furthermore,
+\[
+  \frac{k_0}{M + h_0 - 1}
+  \ge \frac{(1 - \tau)\sqrt{M}}{(1 + \tau)M}
+  \ge \frac{1 - 2\tau}{\sqrt{M}}
+  \ge \frac{1 - 2 \cdot 10^{-6}}{\sqrt{M}}
+\]
+(since $\frac{1 - \tau}{1 + \tau} - (1 - 2\tau) = \frac{2\tau^2}{1 + \tau} > 0$), and $\frac{7}{4}\sqrt{\tau\eta M} = \frac{7}{240}\eta\sqrt{M}$. Since
+\[
+  \left(\frac{1}{2} - \frac{1}{3600} - 10^{-10}\right)\bigl(1 - 2 \cdot 10^{-6}\bigr) - \frac{7}{240}
+  > \frac{465}{1000}
+\]
+(numerically $0.470554\ldots > 0.465$), we obtain
+\begin{equation}\label{eq:wf-lower}
+  \sum_{d = 1}^{h - 1} w(d)f(d) \ge \frac{465}{1000}\,\eta b_L \sqrt{M}.
+\end{equation}
+
+\medskip
+\noindent\emph{Upper bound on the contribution of $d \in D$.}
+Since $0 < w(d) < 1$ and each $d \in [1, h - 1] \cap D$ has a unique representation $d = a_1 - a_3$ with $(a_1, a_3) \in S^2$,
+\begin{align*}
+  \sum_{\substack{1 \le d \le h - 1 \\ d \in D}} w(d)f(d)
+  &\le \bigl|\{(x, a_1, a_2, a_3) \in B_L \times S^3 : a_1 - a_3 = a_2 - x \in [1, h - 1]\}\bigr| \\
+  &\le \sum_{x \in B_L} \bigl|\{(a_1, a_2, a_3) \in S^3 : a_2 + a_3 - a_1 = x\}\bigr| \\
+  &= \sum_{x \in B_L} R_S(x)
+   < b_L \varepsilon_0\sqrt{M}
+   = \frac{5}{1000}\,\eta b_L \sqrt{M},
+\end{align*}
+where we reindexed $S^3$ via $(a_1, a_2, a_3) \mapsto (a_2, a_3, a_1)$ and used $x \in B(S)$.
+
+\medskip
+\noindent\emph{Cauchy--Schwarz over $d \notin D$.}
+Subtracting the preceding estimate from~\eqref{eq:wf-lower} leaves
+\[
+  \sum_{\substack{1 \le d \le h - 1 \\ d \notin D}} w(d)f(d)
+  \ge \frac{23}{50}\,\eta b_L \sqrt{M} > 0.
+\]
+Writing $w(d)f(d) = \sqrt{w(d)}\cdot\bigl(\sqrt{w(d)}\,f(d)\bigr)$, applying Cauchy--Schwarz~\ref{item:E3}, and invoking $0 < w(d) < 1$ and Lemma~\ref{lem:missing-diff} yields
+\begin{equation}\label{eq:bl-cs}
+  \left(\frac{23}{50}\,\eta b_L \sqrt{M}\right)^{\!2}
+  \le \Biggl(\sum_{\substack{1 \le d \le h - 1 \\ d \notin D}} w(d)\Biggr)
+      \Biggl(\sum_{d = 1}^{h - 1} w(d)f(d)^2\Biggr)
+  \le \frac{1}{5}\,\eta^2 M \sum_{d = 1}^{h - 1} f(d)^2.
+\end{equation}
+The second moment $\sum_{d=1}^{h-1} f(d)^2$ counts quadruples $(x_1, a_1, x_2, a_2) \in (B_L \times S)^2$ with $a_1 - x_1 = a_2 - x_2 \in [1, h - 1]$:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \emph{Diagonal $x_1 = x_2$:} this forces $a_1 = a_2 \in S \cap [x_1 + 1, x_1 + h - 1]$. Applying Lemma~\ref{lem:uniform} to $[x + 1, x + h - 1] \subseteq [1, M]$ (with $k_0 < \sqrt{M}$ and $h + h_0 \le \frac{3601}{3600}\eta M$) shows that for each $x \in B_L$,
+  \[
+    \bigl|S \cap [x + 1, x + h - 1]\bigr|
+    \le \left(1 + \frac{1}{3600} + \frac{7}{4}\cdot\frac{3601}{3600}\cdot\frac{1}{60}\right)\eta\sqrt{M}
+    < \frac{21}{20}\,\eta\sqrt{M}
+  \]
+  (numerically $1.02945\ldots < 1.05$), so the diagonal contributes at most $\frac{21}{20}\eta b_L\sqrt{M}$.
+  \item \emph{Off-diagonal $x_1 \neq x_2$:} rewriting $a_1 - x_1 = a_2 - x_2$ as $a_1 - a_2 = x_1 - x_2 \neq 0$, uniqueness of nonzero differences in $S$ shows that each ordered pair $(x_1, x_2) \in B_L^2$ with $x_1 \neq x_2$ determines at most one pair $(a_1, a_2) \in S^2$, contributing at most $b_L(b_L - 1) < b_L^2$.
+\end{itemize}
+Inserting $\sum_{d=1}^{h-1} f(d)^2 \le \frac{21}{20}\eta b_L\sqrt{M} + b_L^2$ into~\eqref{eq:bl-cs} gives
+\[
+  \frac{529}{2500}\,\eta^2 b_L^2 M
+  \le \frac{21}{100}\,\eta^3 b_L M^{3/2} + \frac{500}{2500}\,\eta^2 b_L^2 M.
+\]
+Rearranging gives $\frac{29}{2500}\eta^2 b_L^2 M \le \frac{21}{100}\eta^3 b_L M^{3/2}$, and dividing by $\frac{29}{2500}\eta^2 b_L M > 0$ yields $b_L \le \frac{525}{29}\eta\sqrt{M}$.
+
+\medskip
+\noindent\emph{Reflection symmetry.}
+Partition $B(S) = B_1 \sqcup B_2$, where $B_1 := B(S) \cap [1, \lfloor M/2\rfloor] \subseteq B_L$ and $B_2 := B(S) \cap [\lfloor M/2\rfloor + 1, M]$. The reflection $\phi : [1, M] \to [1, M]$, $\phi(z) := M + 1 - z$, is a bijection mapping $S$ to a Sidon set $S' := \phi(S) \subseteq [1, M]$ of cardinality $k_0$ with $R_{S'}(\phi(x)) = R_S(x)$ for all $x \in \Z$ (since $\phi(a_1) + \phi(a_2) - \phi(a_3) = \phi(x) \iff a_1 + a_2 - a_3 = x$). Thus $\phi(B_2) \subseteq B(S') \cap [1, M - \lfloor M/2\rfloor] = B(S') \cap [1, \lceil M/2\rceil]$, so applying the left-half bound to $S'$ gives $|B_2| = |\phi(B_2)| \le \frac{525}{29}\eta\sqrt{M}$ as well. Consequently,
+\[
+  |B(S)| = |B_1| + |B_2|
+  \le \frac{1050}{29}\,\eta\sqrt{M}
+  < 37\,\eta\sqrt{M}
+  = 37 \cdot 2250\,\delta\sqrt{M}
+  = 83{,}250\,\delta\sqrt{M}. \qedhere
+\]
+\end{proof}
+
+We can now prove the sub-exponential container lemma by sampling a small random fingerprint $T \subseteq S$.
+
+\begin{lemma}[Sub-exponential degree-$1$ container covering]\label{lem:containers}
+\formalref{\leandecl{Erdos530.container\_covering}{2939}}
+For each integer $M \ge N_0$ and each subset $T \subseteq [1, M]$, define its one-step extension container
+\[
+  C_1(T) := \bigl\{x \in [1, M] : T \cup \{x\} \text{ is Sidon}\bigr\}.
+\]
+Set
+\[
+  q_M := \left(\frac{324\log M}{\varepsilon_0\sqrt{M}}\right)^{\!1/3}
+       = \left(\frac{144\log M}{5\,\delta\sqrt{M}}\right)^{\!1/3},
+  \qquad
+  t_M := \bigl\lfloor 2 q_M \sqrt{M}\bigr\rfloor,
+\]
+and define the container family
+\[
+  \cC_M := \bigl\{C_1(T) : T \subseteq [1, M],\; |T| \le t_M,\; |C_1(T)| \le (1 + K\delta)\sqrt{M}\bigr\}.
+\]
+Then:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em,itemsep=3pt]
+  \item\label{cont:cover} For every Sidon set $S \subseteq [1, M]$ with $|S| = \lceil(1 - \tau)\sqrt{M}\rceil$, there exists $C \in \cC_M$ such that $S \subseteq C$.
+  \item\label{cont:card} $|\cC_M| \le \exp(2 t_M \log M) \le \exp\bigl(1024\,\delta^{-1/3}M^{5/12}\bigr)$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+We first check that $0 < q_M < 1$. Since $M \ge N_0 > 4$, we have $\log M > 0$ and $q_M > 0$; by~\ref{item:E1}, $\log M \le 16\,M^{1/16}$, so
+\[
+  q_M^3 = \frac{144\log M}{5\,\delta\sqrt{M}}
+  \le \frac{2304}{5}\,\delta^{-1}M^{-7/16}
+  < 2^9 \delta^{-1}\bigl(2^{300}\delta^{-28}\bigr)^{-7/16}
+  = 2^{9 - 525/4}\,\delta^{45/4} < 1.
+\]
+
+For~\ref{cont:cover}, let $S \subseteq [1, M]$ be a Sidon set of size $k_0 = \lceil(1 - \tau)\sqrt{M}\rceil$, and set $X := [1, M] \setminus (S \cup B(S))$, where $B(S)$ is defined in Lemma~\ref{lem:badset}. Fix any $x \in X$. Then $x \notin S$, and $Q_x := \{(a_1, a_2, a_3) \in S^3 : a_1 + a_2 - a_3 = x\}$ has cardinality $|Q_x| = R_S(x) \ge \varepsilon_0\sqrt{M}$. Define the family of subsets
+\[
+  \cF_x := \bigl\{\{a_1, a_2, a_3\} : (a_1, a_2, a_3) \in Q_x\bigr\} \subseteq \cP(S).
+\]
+Notice that $a_3 \notin \{a_1, a_2\}$ whenever $(a_1, a_2, a_3) \in Q_x$ (as $x \notin S$), so every $e \in \cF_x$ has size $2$ or $3$ (with $|e| = 2$ occurring when $a_1 = a_2$ and $2a_1 = a_3 + x$). We verify four elementary properties of $\cF_x$:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \emph{Size of $\cF_x$:} Each $e \in \cF_x$ satisfies $1 \le |e| \le 3$, so at most $|e|^3 \le 27$ ordered triples in $Q_x$ have underlying set $e$. Thus $|\cF_x| \ge \frac{1}{27}|Q_x| \ge \frac{\varepsilon_0}{27}\sqrt{M}$.
+  \item \emph{Violation:} If $T \subseteq S$ contains some $e = \{a_1, a_2, a_3\} \in \cF_x$ (with $(a_1, a_2, a_3) \in Q_x$), then $a_1, a_2, a_3, x \in T \cup \{x\}$ satisfy $a_1 + a_2 = a_3 + x$, yet $x \notin \{a_1, a_2\}$ since $a_1, a_2 \in S$ and $x \notin S$ (this remains valid in the degenerate case $a_1 = a_2$). Hence $T \cup \{x\}$ is not Sidon, i.e., $x \notin C_1(T)$.
+  \item \emph{Maximum degree at most $2$:} Fix $u \in S$ and consider any $e = \{a_1, a_2, a_3\} \in \cF_x$ containing $u$, with $(a_1, a_2, a_3) \in Q_x$. If $u = a_3$, then $a_1 + a_2 = x + u$; since $S$ is Sidon, the unordered pair $\{a_1, a_2\}$ (including when $a_1 = a_2$) is uniquely determined by $x + u$, so at most one $e \in \cF_x$ arises this way. If $u \in \{a_1, a_2\}$, exchanging $a_1$ and $a_2$ if necessary yields $(u, b_2, b_3) \in Q_x$, so $b_2 - b_3 = x - u$; since $x \notin S$, we have $x - u \neq 0$, so by unique nonzero differences in $S$ there is at most one ordered pair $(b_2, b_3) \in S^2$ with $b_2 - b_3 = x - u$, giving at most one further $e \in \cF_x$. Hence $|\{e \in \cF_x : u \in e\}| \le 2$.
+  \item \emph{Large disjoint subfamily:} Choose a subfamily $\cM_x \subseteq \cF_x$ of pairwise disjoint sets of maximum cardinality, and put $U_x := \bigcup_{f \in \cM_x} f$, so $|U_x| \le 3|\cM_x|$. By maximality, every $e \in \cF_x$ intersects $U_x$, whence
+  \[
+    |\cF_x| \le \sum_{u \in U_x} \bigl|\{e \in \cF_x : u \in e\}\bigr| \le 2|U_x| \le 6|\cM_x|,
+  \]
+  and therefore $|\cM_x| \ge \frac{1}{6}|\cF_x| \ge \frac{\varepsilon_0}{162}\sqrt{M}$.
+\end{itemize}
+
+Now sample $T \subseteq S$ according to $\PP_{S, q_M}$ and consider the two bad events $P_1(T) := \bigl(C_1(T) \not\subseteq S \cup B(S)\bigr)$ and $P_2(T) := (|T| > t_M)$. For each $x \in X$, the violation property, Lemma~\ref{lem:finprob}\ref{fp:union} and~\ref{fp:avoid}, the inequality $q_M^{|f|} \ge q_M^3$ (as $0 < q_M < 1$ and $|f| \le 3$), and~\ref{item:E1} give
+\begin{align*}
+  \PP_{S, q_M}\bigl(x \in C_1(T)\bigr)
+  &\le \PP_{S, q_M}\bigl(\forall f \in \cM_x,\, f \not\subseteq T\bigr) \\
+  &= \prod_{f \in \cM_x} \bigl(1 - q_M^{|f|}\bigr)
+   \le \bigl(1 - q_M^3\bigr)^{|\cM_x|}
+   \le \exp\bigl(-q_M^3|\cM_x|\bigr)
+   \le M^{-2},
+\end{align*}
+since $q_M^3|\cM_x| \ge \frac{324\log M}{\varepsilon_0\sqrt{M}}\cdot\frac{\varepsilon_0\sqrt{M}}{162} = 2\log M$. As $|X| \le M$ and $M \ge 4$, Lemma~\ref{lem:finprob}\ref{fp:union} yields $\PP_{S, q_M}(P_1) \le M \cdot M^{-2} = M^{-1} \le \frac{1}{4}$. On the other hand, $t_M + 1 > 2q_M\sqrt{M} > 0$ and $k_0 < \sqrt{M}$ by~\ref{item:R3}, so Markov's inequality (Lemma~\ref{lem:finprob}\ref{fp:moments}) gives
+\[
+  \PP_{S, q_M}(P_2) = \PP_{S, q_M}\bigl(|T| \ge t_M + 1\bigr) \le \frac{q_M k_0}{t_M + 1} < \frac{q_M\sqrt{M}}{2q_M\sqrt{M}} = \frac{1}{2}.
+\]
+Because $\frac{1}{4} + \frac{1}{2} = \frac{3}{4} < 1$, Lemma~\ref{lem:finprob}\ref{fp:union} furnishes a subset $T \subseteq S$ with $|T| \le t_M$ and $C_1(T) \subseteq S \cup B(S)$. For every $a \in S$, the set $T \cup \{a\} \subseteq S$ is Sidon, so $S \subseteq C_1(T)$. Moreover, by~\ref{item:R3} and Lemma~\ref{lem:badset},
+\[
+  |C_1(T)| \le |S \cup B(S)| = k_0 + |B(S)|
+  < \sqrt{M} + 83{,}250\,\delta\sqrt{M}
+  < (1 + K\delta)\sqrt{M},
+\]
+as $K = 84{,}000$. Thus $C_1(T) \in \cC_M$ and $S \subseteq C_1(T)$, proving~\ref{cont:cover}.
+
+For~\ref{cont:card}, note that $2q_M\sqrt{M} = 2\bigl(\frac{144}{5\delta}\bigr)^{1/3}M^{1/3}(\log M)^{1/3} > 2$ (as $M > e$ and $\delta < 1$), so $t_M \ge 2$ and $t_M + 1 \le 2^{t_M} \le M^{t_M}$. Since $\binom{M}{j} \le M^j$ for all $j \ge 0$, the number of fingerprints $T \subseteq [1, M]$ of size at most $t_M$ satisfies
+\[
+  |\cC_M| \le \sum_{j = 0}^{t_M} \binom{M}{j}
+  \le \sum_{j = 0}^{t_M} M^j
+  \le (t_M + 1)M^{t_M}
+  \le M^{2t_M}
+  = \exp(2 t_M \log M).
+\]
+Finally, using $t_M \le 2q_M\sqrt{M}$, the bound $\log M \le 16\,M^{1/16}$ from~\ref{item:E1}, $\bigl(\frac{144}{5}\bigr)^{1/3} < 64^{1/3} = 4$, and $16^{4/3} = 2^{16/3} < 2^6 = 64$, we obtain
+\[
+  2 t_M \log M
+  \le 4\left(\frac{144}{5}\right)^{\!1/3} \delta^{-1/3} M^{1/3}(\log M)^{4/3}
+  \le 4 \cdot 4 \cdot 64\,\delta^{-1/3}M^{1/3 + 1/12}
+  = 1024\,\delta^{-1/3}M^{5/12}. \qedhere
+\]
+\end{proof}
+
+\section{Proofs of the Main Results and Variant Equivalences}\label{sec:main}
+
+\subsection{Proof of Theorem~\ref{thm:main}}
+
+We now combine Proposition~\ref{prop:single-container} and Lemma~\ref{lem:containers} (following \leandecl{Erdos530.container\_vs\_percolation}{3325}, \leandecl{Erdos530.exists\_finset\_Icc\_int\_max\_sidon\_lt}{3363}, and \leandecl{Erdos530.exists\_finset\_Icc\_max\_sidon\_lt}{3544}).
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+Fix any integer $N \ge N_0 = 2^{29{,}400{,}300}$. Recall from~\eqref{eq:constants} that $\delta = 2^{-1{,}050{,}000}$, $c = 1 - \frac{1}{16}\delta = 1 - 2^{-1{,}050{,}004}$, and $\tau = \frac{5}{8}\delta$. Since $\frac{1}{2} < 1 - \delta - \delta^2 < 1$, the integer
+\[
+  M := \left\lfloor\frac{N}{1 - \delta - \delta^2}\right\rfloor
+\]
+satisfies $N \le M \le 2N$; in particular $M \ge N_0$ and $[1, M] \subseteq [1, 2N]$. Put
+\[
+  k := \bigl\lceil c\sqrt{N}\bigr\rceil
+  \qquad\text{and}\qquad
+  k_0 := \bigl\lceil(1 - \tau)\sqrt{M}\bigr\rceil.
+\]
+
+\medskip
+\noindent\emph{Step 1: Verification of $k_0 \le k$.}
+Since $M(1 - \delta - \delta^2) \le N$, we have $c^2 N - (1 - \tau)^2 M \ge M \cdot P(\delta)$, where
+\begin{align*}
+  P(\delta)
+  &:= \left(1 - \frac{\delta}{16}\right)^{\!2}(1 - \delta - \delta^2) - \left(1 - \frac{5}{8}\delta\right)^{\!2} \\
+  &\phantom{:}= \delta\left(\frac{1}{8} - \frac{323}{256}\delta\right) + \frac{\delta^3}{256}(31 - \delta).
+\end{align*}
+As $0 < \delta < \frac{1}{16}$, both summands are strictly positive (for the first, $\frac{1}{8} - \frac{323}{256}\delta > \frac{1}{8} - \frac{323}{4096} = \frac{189}{4096} > 0$), so $P(\delta) > 0$. Because $c > 0$ and $1 - \tau > 0$, taking square roots gives $(1 - \tau)\sqrt{M} < c\sqrt{N}$, and taking ceilings yields $k_0 \le k$.
+
+\medskip
+\noindent\emph{Step 2: Percolation on $[1, M]$.}
+Sample $A \subseteq [1, M]$ according to $\PP_{[1, M],\, 1 - \delta}$ and define the two bad events
+\[
+  \mathrm{Bad}_1(A) := \bigl(|A| < N\bigr), \qquad
+  \mathrm{Bad}_2(A) := \bigl(\exists S_0 \subseteq A,\; |S_0| \ge k \text{ and } S_0 \text{ is Sidon}\bigr).
+\]
+For $\mathrm{Bad}_1$, using $M > \frac{N}{1 - \delta - \delta^2} - 1$ and $\delta^2 N \ge \delta^2 N_0 = 2^{300}\delta^{-26} \ge 4$, we have
+\[
+  (1 - \delta)M - N
+  > \frac{\delta^2}{1 - \delta - \delta^2}\,N - (1 - \delta)
+  > \delta^2 N - 1
+  > \frac{1}{2}\,\delta^2 N =: R > 0.
+\]
+Applying Chebyshev's inequality (Lemma~\ref{lem:finprob}\ref{fp:moments}) together with $M \le 2N$, $1 - \delta < 1$, and $\delta^3 N \ge 2^{300}\delta^{-25} > 32$ gives
+\[
+  \PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_1)
+  \le \frac{M(1 - \delta)\delta}{R^2}
+  < \frac{8}{\delta^3 N}
+  < \frac{1}{4}.
+\]
+
+For $\mathrm{Bad}_2$, suppose $A \subseteq [1, M]$ contains a Sidon subset $S_0$ with $|S_0| \ge k$. Since $k \ge k_0$, we may choose a subset $S \subseteq S_0$ of exact cardinality $|S| = k_0$; then $S \subseteq [1, M]$ is Sidon, so by Lemma~\ref{lem:containers}\ref{cont:cover} there exists $C \in \cC_M$ with $S \subseteq C$, and hence $S \subseteq A \cap C$ witnesses $\mathrm{HasLargeSidon}_C(A)$. By Lemma~\ref{lem:finprob}\ref{fp:union}, Proposition~\ref{prop:single-container}, and Lemma~\ref{lem:containers}\ref{cont:card},
+\begin{align*}
+  \PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_2)
+  &\le \sum_{C \in \cC_M} \PP_{[1, M],\, 1 - \delta}\bigl(\mathrm{HasLargeSidon}_C\bigr) \\
+  &\le 2\exp\!\left(1024\,\delta^{-1/3}M^{5/12} - \frac{\delta^2}{2048}M^{1/2}\right).
+\end{align*}
+Because $M \ge N_0 = 2^{300}\delta^{-28} \ge 2^{264}\delta^{-28}$, taking twelfth roots gives $M^{1/12} \ge 2^{22}\delta^{-7/3}$, which rearranges to
+\[
+  1024\,\delta^{-1/3}M^{5/12} \le \frac{\delta^2}{4096}M^{1/2}.
+\]
+Consequently,
+\[
+  \PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_2)
+  \le 2\exp\!\left(-\frac{\delta^2}{4096}M^{1/2}\right).
+\]
+Since $\frac{\delta^2}{4096}M^{1/2} \ge 2^{-12}\delta^2 \cdot 2^{150}\delta^{-14} = 2^{138}\delta^{-12} \ge 4$ and $e^4 \ge 2^4 = 16$ (as $e \ge 2$ by~\ref{item:E1}), we conclude that $\PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_2) \le 2e^{-4} \le \frac{1}{8} < \frac{1}{4}$.
+
+Since $\PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_1) + \PP_{[1, M],\, 1 - \delta}(\mathrm{Bad}_2) < \frac{1}{2} < 1$, Lemma~\ref{lem:finprob}\ref{fp:union} yields a subset $A \subseteq [1, M]$ with $|A| \ge N$ containing no Sidon subset of cardinality at least $k$. Choose any $N$-element subset $A_N \subseteq A$. Then $A_N \subseteq \{1, 2, \dots, 2N\}$, $|A_N| = N$, and every Sidon subset $S \subseteq A_N$ satisfies $|S| < k = \lceil c\sqrt{N}\rceil$, which (since $|S|$ is an integer) means $|S| < c\sqrt{N}$.
+\end{proof}
+
+\subsection{Proofs of Corollaries~\ref{cor:530} and~\ref{cor:alon-erdos} and invariance across formulations}
+
+We record the standard equivalences between the definitions of $\ell(N)$ and of uniform Sidon covering numbers used across the literature and in formalizations.
+
+\begin{lemma}[Equivalence of formulations of $\ell(N)$ and monotonicity in the ambient monoid]\label{lem:ell-equiv}
+\formalref{\leandecl{Erdos530.ell\_eq\_sidonMinMax}{3617}}
+For every integer $N \ge 0$:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em,itemsep=2pt]
+  \item The set $\cK_N := \{k \in \N : \text{every } N\text{-element } A \subset \R \text{ has a Sidon subset } S \subseteq A \text{ with } |S| = k\}$ is nonempty \textup{(}as $0 \in \cK_N$\textup{)}, bounded above by $N$, and downward closed; hence $\max(\cK_N \cap \{0, \dots, N\}) = \sup \cK_N = \ell(N)$, and replacing $|S| = k$ by $|S| \ge k$ yields the same set $\cK_N$.
+  \item If $\iota : G_1 \hookrightarrow G_2$ is an injective additive homomorphism between infinite commutative monoids, then $\ell_{G_2}(N) \le \ell_{G_1}(N)$. In particular, $\ell_{\R^d}(N) \le \ell_\R(N) \le \ell_\Z(N) \le \ell_\N(N)$ for every integer $d \ge 1$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For~(i), $S = \emptyset$ is vacuously Sidon and contained in every $A$, so $0 \in \cK_N$; evaluating the condition on $A = \{0, 1, \dots, N - 1\}$ forces $k = |S| \le |A| = N$ for all $k \in \cK_N$; and if $A$ has a Sidon subset $S_0$ with $|S_0| \ge k$, any $k$-element subset $S \subseteq S_0$ is Sidon with $|S| = k$. Thus the bounded maximum and the unconstrained supremum coincide and equal $\ell(N)$.
+
+For~(ii), let $k := \ell_{G_2}(N)$ and let $A \subset G_1$ satisfy $|A| = N$. Then $|\iota(A)| = N$, so $\iota(A)$ contains a Sidon subset $S' \subseteq \iota(A)$ with $|S'| = k$. Its preimage $S := \{x \in A : \iota(x) \in S'\}$ has $|S| = k$ and is Sidon in $G_1$ because $\iota(a) + \iota(b) = \iota(c) + \iota(d)$ whenever $a + b = c + d$ and $\iota$ is injective. Hence $\ell_{G_1}(N) \ge k$. Applying this to the standard inclusions $\N \hookrightarrow \Z \hookrightarrow \R$ and the coordinate embedding $\R \hookrightarrow \R^d$, $x \mapsto (x, 0, \dots, 0)$, gives the chain of inequalities.
+\end{proof}
+
+\begin{proof}[Proof of Corollary~\ref{cor:530}]
+Let $N \ge N_0 = 2^{29{,}400{,}300}$, and let $A_N \subseteq \{1, \dots, 2N\} \subset \N$ be given by Theorem~\ref{thm:main}. By definition of $\ell_\N(N)$, $A_N$ contains a Sidon subset $S \subseteq A_N$ of cardinality $\ell_\N(N)$, so $\ell_\N(N) = |S| < c\sqrt{N} = (1 - 2^{-1{,}050{,}004})\sqrt{N}$. Lemma~\ref{lem:ell-equiv}(ii) then gives
+\[
+  \ell_{\R^d}(N) \le \ell_\R(N) \le \ell_\Z(N) \le \ell_\N(N) < c\sqrt{N}
+\]
+for every $d \ge 1$ (in the Lean formalization, \leandecl{Erdos530.exists\_finset\_real\_max\_sidon\_lt}{3588} pushes $A_N$ directly into $\R$ to yield \leandecl{Erdos530.ell\_lt}{3647} and \leandecl{Erdos530.sidonMinMax\_lt}{3659}). Dividing by $\sqrt{N} > 0$ gives $\ell(N)/\sqrt{N} < c < 1$ for all $N \ge N_0$, whence $\limsup_{N \to \infty} \ell(N)/\sqrt{N} \le c < 1$. In particular, if $\ell(N)/\sqrt{N} \to 1$ (equivalently, $\ell(N) \sim \sqrt{N}$, since $\sqrt{N} > 0$ for all $N \ge 1$), then $\ell(N)/\sqrt{N} > c$ for all $N \ge N_1$ for some $N_1$, contradicting $\ell(N)/\sqrt{N} < c$ at $N = \max(N_0, N_1)$.
+\end{proof}
+
+Before deducing Corollary~\ref{cor:alon-erdos}, we verify that all natural formulations of Sidon covering and partitioning of a finite set are equivalent.
+
+\begin{proposition}[Equivalence of Sidon covers and partitions]\label{prop:cover-equiv}
+Let $G$ be a commutative monoid, let $A \subset G$ be a finite set, and let $k \ge 0$ be an integer. The following conditions are equivalent:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em,itemsep=2pt]
+  \item\label{cov:sub} \emph{Subset cover:} there exists a finite family $\cC$ of Sidon subsets of $A$ with $|\cC| \le k$ and $\bigcup_{S \in \cC} S = A$.
+  \item\label{cov:over} \emph{Overset cover:} there exist $m \le k$ and \textup{(}not necessarily finite, distinct, or contained in $A$\textup{)} Sidon sets $S_1, \dots, S_m \subseteq G$ such that $A \subseteq \bigcup_{i=1}^m S_i$.
+  \item\label{cov:part} \emph{Sidon partition:} there exists a family $\cP$ of pairwise disjoint nonempty Sidon subsets of $A$ with $|\cP| \le k$ and $\bigsqcup_{P \in \cP} P = A$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Clearly~\ref{cov:part} $\implies$ \ref{cov:sub} $\implies$ \ref{cov:over}. Conversely, assuming~\ref{cov:over}, define $P_i := (A \cap S_i) \setminus \bigcup_{j < i} S_j$ for each $1 \le i \le m$, and set $\cP := \{P_i : 1 \le i \le m,\, P_i \neq \emptyset\}$. By downward closure of the Sidon property, each $P_i \subseteq S_i$ is a finite Sidon subset of $A$; by construction the sets in $\cP$ are pairwise disjoint, have union $A$, and satisfy $|\cP| \le m \le k$, proving~\ref{cov:part}.
+\end{proof}
+
+\begin{proof}[Proof of Corollary~\ref{cor:alon-erdos}]
+Let $N \ge N_0$ and take $A_N \subseteq \{1, \dots, 2N\}$ from Theorem~\ref{thm:main}. By Proposition~\ref{prop:cover-equiv}, given any cover (or partition) of $A_N$ by a finite collection of Sidon sets, replacing each piece by its intersection with $A_N$ yields a subset cover $\cC$ without increasing the number of sets, and every $S \in \cC$ satisfies $|S| < c\sqrt{N}$. Since $N = |A_N| \le \sum_{S \in \cC} |S| \le |\cC|\cdot c\sqrt{N}$ (with strict inequality since $N \ge 1$ forces $|\cC| \ge 1$), we obtain
+\[
+  |\cC| > c^{-1}\sqrt{N} = \frac{\sqrt{N}}{1 - 2^{-1{,}050{,}004}} > \bigl(1 + 2^{-1{,}050{,}004}\bigr)\sqrt{N}.
+\]
+The same holds for the image of $A_N$ under the standard embeddings into $\Z$, $\R$, and $\R^d$ ($d \ge 1$).
+
+In particular, suppose for contradiction that there exists $K : \N \to \N$ such that every $N$-element subset of $\R$ (for all $N$, or merely for all sufficiently large $N$) admits a Sidon subset cover of size at most $K(N)$ and that for every $\varepsilon' > 0$, $K(N) \le (1 + \varepsilon')\sqrt{N}$ for all sufficiently large $N$. Set $\varepsilon' := \frac{1 - c}{2c} > 0$, so that $(1 + \varepsilon')c = \frac{1 + c}{2} < 1$, and choose $N \ge N_0$ large enough that both the covering property and $K(N) \le (1 + \varepsilon')\sqrt{N}$ hold. Applying the covering property to the embedded set $A_N \subset \R$ gives a family $\cC$ of Sidon subsets of $A_N$ covering $A_N$ with $|\cC| \le K(N)$, whence
+\[
+  N \le \sum_{S \in \cC} |S| \le |\cC|\cdot c\sqrt{N} \le K(N)\cdot c\sqrt{N} \le (1 + \varepsilon')c\,N < N,
+\]
+a contradiction. (Notice also that requiring the uniform cover bound for all $N \ge 0$ versus for all sufficiently large $N$ is equivalent, since any finite set $A$ is trivially covered by its $|A|$ singleton subsets, each of which is Sidon.)
+\end{proof}
+
+\begin{remark}[Quantitative dependence of the saving]\label{rem:quant}
+Tracing the dependence on the percolation parameter $\delta$ in Sections~\ref{sec:percolation}--\ref{sec:containers}, our method succeeds whenever $4(4Ke\delta)^{1/(4K)} < 1$, where $(1 + K\delta)\sqrt{M}$ bounds the container size $|S \cup B(S)|$. Because Lemma~\ref{lem:badset} yields $|B(S)| = O(\delta\sqrt{M})$ with an absolute implied constant $K$, the condition takes the form $\delta \le e^{-\Theta(K)}$, giving a fixed constant saving $1 - c = \Theta(\delta) > 0$. Reducing $K$ (for instance by optimizing $\lambda = \eta/\tau$, the threshold $\varepsilon_0/\eta$, and the window-overlap constants) substantially enlarges $1 - c$ and lowers $N_0$, though obtaining a moderately small explicit upper bound on $\limsup_{N \to \infty} \ell(N)/\sqrt{N}$---for example, deciding whether $\limsup_{N \to \infty} \ell(N)/\sqrt{N}$ is close to $1$ or closer to $\frac{2}{3\sqrt{3}}$---appears to require genuinely non-uniform host sets or sharper structural control on Sidon sets at positive relative deficit $1 - \tau$.
+\end{remark}
+
+\section{Formal Verification in Lean 4}\label{sec:lean}
+
+Every definition, lemma, and main result of this paper has been formalized and machine-checked in the Lean~4 proof assistant against Mathlib (version \texttt{v4.33.1}) in a single self-contained module \texttt{Erdos530.lean} of $3{,}779$ lines ($16$ public declarations and $94$ private auxiliary definitions and lemmas). The module imports only ten basic Mathlib files:
+\begin{itemize}[leftmargin=2em,itemsep=2pt]\raggedright
+  \item \emph{Public imports:} \lcode{Mathlib.Analysis.Asymptotics.Defs}, \lcode{Mathlib.Analysis.SpecialFunctions.Pow.Real}, and \lcode{Mathlib.Data.Finset.Max}.
+  \item \emph{Implementation imports:} \lcode{Mathlib.Algebra.Order.BigOperators.Ring.Finset}, \lcode{Mathlib.Algebra.Order.Chebyshev}, \lcode{Mathlib.Analysis.Asymptotics.AsymptoticEquivalent}, \lcode{Mathlib.Analysis.Complex.ExponentialBounds}, \lcode{Mathlib.Data.Fintype.BigOperators}, \lcode{Mathlib.Data.Int.Interval}, and \lcode{Mathlib.Data.Nat.Choose.Sum}.
+\end{itemize}
+In particular, no measure-theoretic, Fourier-analytic, or external combinatorics packages are used. All large dyadic quantities (such as $\delta = 2^{-1{,}050{,}000}$ and $N_0 = 2^{29{,}400{,}300} = 2^{300}\delta^{-28}$) are manipulated symbolically as true integer and natural-number powers in $\R$ and $\N$ via exponent identities, avoiding large-integer arithmetic reduction.
+
+The public definitions match the \emph{Formal Conjectures} specification~\cite{FC26} for Sidon sets (\lcode{IsSidon} on any \lcode{AddCommMonoid}), $\ell(N)$ (\lcode{Erdos530.ell}, defined via \lcode{Nat.findGreatest}, and proved equal for every $N \in \N$ to the supremum definition \lcode{Erdos530.sidonMinMax}), the asymptotic equivalence $\ell(N) \sim \sqrt{N}$ along \lcode{Filter.atTop}, and the Alon--Erd\H{o}s uniform Sidon covering predicate (\lcode{Erdos530.UniformSidonCoverBound}). Table~\ref{tab:lean-decls} summarizes the public interface and principal internal lemmas of \texttt{Erdos530.lean}.
+
+\begin{table}[htbp]
+\centering
+\caption{Public declarations and principal internal lemmas in \texttt{Erdos530.lean} (all declarations except root-level \texttt{IsSidon} lie in namespace \texttt{Erdos530}).}\label{tab:lean-decls}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Declaration & Line & Role / Paper reference \\
+\midrule
+\texttt{IsSidon} & 44 & General Sidon predicate~\eqref{eq:sidon-def} on \texttt{AddCommMonoid} \\
+\texttt{HasSidonSubsetOfCard} & 52 & Existence of a Sidon subset $S \subseteq A$ with $|S| = k$ \\
+\texttt{UniformSidonSubsetSize} & 57 & Uniform Sidon subset guarantee for $|A| = N$ \\
+\texttt{ell} & 62 & $\ell(N)$ via \texttt{Nat.findGreatest} \\
+\texttt{HasSidonCoverOfCardAtMost} & 68 & Subset cover of $A$ by $\le k$ Sidon sets \\
+\texttt{UniformSidonCoverBound} & 74 & Uniform Sidon cover guarantee for $|A| = N$ \\
+\texttt{IsSidonFinset}, \texttt{sidonMinMax} & 79, 84 & Finite-set Sidon predicate and $\ell(N)$ via \texttt{sSup} \\
+\texttt{Erdos530Part2} & 88 & Convergence $\ell(N)/\sqrt{N} \to 1$ as $N \to \infty$ \\
+\midrule
+\texttt{finProb} (and Section~2 lemmas) & 227 & Finite product probability $\PP_{\Omega, p}$ (Lemma~\ref{lem:finprob}) \\
+\texttt{hitting\_set\_drop\_prob} & 891 & Rank-$\le r$ transcript bound~\eqref{eq:drop-compact} (Lemma~\ref{lem:transcript}) \\
+\texttt{sidon\_card\_lt\_erdos\_turan} & 1204 & $|S| < \sqrt{M} + 2M^{1/4}$ for $M \ge 16$ (Lemma~\ref{lem:window}\ref{win:ET}) \\
+\texttt{single\_container\_percolation} & 1397 & Single-container bound (Proposition~\ref{prop:single-container}) \\
+\texttt{sidon\_interval\_uniform} & 1716 & Sub-interval uniformity (Lemma~\ref{lem:uniform}) \\
+\texttt{missing\_diff\_weighted\_le} & 1959 & Missing-difference bound $\frac{1}{5}\eta^2 M$ (Lemma~\ref{lem:missing-diff}) \\
+\texttt{badSet\_card\_lt} & 2815 & $|B(S)| < 83{,}250\,\delta\sqrt{M}$ (Lemma~\ref{lem:badset}) \\
+\texttt{container\_covering} & 2939 & Degree-$1$ container family $\cC_M$ (Lemma~\ref{lem:containers}) \\
+\midrule
+\texttt{exists\_finset\_Icc\_max\_sidon\_lt} & 3544 & Quantitative witness in $[1, 2N]$ (Theorem~\ref{thm:main}) \\
+\texttt{ell\_eq\_sidonMinMax} & 3617 & $\mathrm{ell}(N) = \mathrm{sidonMinMax}(N)$ for all $N$ (Lemma~\ref{lem:ell-equiv}) \\
+\texttt{ell\_lt}, \texttt{sidonMinMax\_lt} & 3647, 3659 & $\ell(N) < (1 - 2^{-1{,}050{,}004})\sqrt{N}$ for $N \ge N_0$~\eqref{eq:ell-upper} \\
+\texttt{erdos\_530\_part2\_false} & 3666 & $\neg\,\texttt{Erdos530Part2}$ (Corollary~\ref{cor:530}) \\
+\texttt{erdos\_530.parts.ii.false} & 3684 & $\ell(N) \not\sim \sqrt{N}$ as $N \to \infty$ (Corollary~\ref{cor:530}) \\
+\texttt{erdos\_530.variants.alon\_erdos.false} & 3697 & Disproof of Alon--Erd\H{o}s conjecture (Corollary~\ref{cor:alon-erdos}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The module compiles with strict options (\texttt{autoImplicit = false}, \texttt{relaxedAutoImplicit = false}, \texttt{warningAsError = true}, and the standard Mathlib linter suite enabled), without any custom axioms, metaprogramming, or \lcode{native\_decide} calls. Compile-time \texttt{\#guard\_msgs in \#print axioms} checks (lines~3742--3775) confirm that all public theorems depend solely on the three standard axioms of Lean's classical logic:
+\[
+  \texttt{propext}, \qquad \texttt{Classical.choice}, \qquad \texttt{Quot.sound}.
+\]
+
+\subsection*{Acknowledgments}
+The discovery of the proof presented in this paper, its formal verification in Lean~4, and the preparation of this manuscript were carried out with the assistance of AI reasoning systems based on large language models. Every mathematical claim of the main theorems and lemmas has been verified by the Lean~4 kernel against Mathlib.
+
+\begin{thebibliography}{99}
+
+\bibitem{Abb90}
+H.~L. Abbott, \emph{Sidon sets}, Canad.\ Math.\ Bull.\ \textbf{33} (1990), no.~3, 335--341.
+
+\bibitem{AlEr85}
+N.~Alon and P.~Erd\H{o}s, \emph{An application of graph theory to additive number theory}, European J.\ Combin.\ \textbf{6} (1985), no.~3, 201--203.
+
+\bibitem{BaRi26}
+A.~Bailleul and R.~Riblet, \emph{On the largest Sidon subset in a finite subset of $\R^N$}, European J.\ Combin.\ \textbf{139} (2027), Paper No.~104443 (published online 2026), \texttt{arXiv:2605.03181}.
+
+\bibitem{BMS15}
+J.~Balogh, R.~Morris, and W.~Samotij, \emph{Independent sets in hypergraphs}, J.\ Amer.\ Math.\ Soc.\ \textbf{28} (2015), no.~3, 669--709.
+
+\bibitem{Blo530}
+T.~F. Bloom, \emph{Erd\H{o}s Problem \#530}, Erd\H{o}s Problems database, \url{https://www.erdosproblems.com/530}.
+
+\bibitem{Er73}
+P.~Erd\H{o}s, \emph{Problems and results on combinatorial number theory}, in \emph{A Survey of Combinatorial Theory} (J.~N. Srivastava et al., eds.), North-Holland, Amsterdam, 1973, pp.~117--138.
+
+\bibitem{Er80}
+P.~Erd\H{o}s, \emph{A survey of problems in combinatorial number theory}, Ann.\ Discrete Math.\ \textbf{6} (1980), 89--115.
+
+\bibitem{Er80e}
+P.~Erd\H{o}s, \emph{Some applications of Ramsey's theorem to additive number theory}, European J.\ Combin.\ \textbf{1} (1980), no.~1, 43--46.
+
+\bibitem{ErTu41}
+P.~Erd\H{o}s and P.~Tur\'an, \emph{On a problem of Sidon in additive number theory, and on some related problems}, J.\ London Math.\ Soc.\ \textbf{16} (1941), no.~4, 212--215.
+
+\bibitem{FC26}
+The Formal Conjectures Authors (M.~Firsching, P.~Lezeau, S.~Mercuri, M.~Z. Horv\'ath, Y.~Dillies, C.~S\"onne, E.~Wieser, F.~Zhang, T.~Hubert, B.~Ag\"uera~y~Arcas, and P.~Kohli), \emph{Formal Conjectures: An open and evolving benchmark for verified discovery in mathematics}, preprint, 2026, \texttt{arXiv:2605.13171}.
+
+\bibitem{Guy04}
+R.~K. Guy, \emph{Unsolved Problems in Number Theory}, 3rd ed., Problem Books in Mathematics, Springer-Verlag, New York, 2004.
+
+\bibitem{KLRS15}
+Y.~Kohayakawa, S.~J. Lee, V.~R\"odl, and W.~Samotij, \emph{The number of Sidon sets and the maximum size of Sidon sets contained in a sparse random set of integers}, Random Structures Algorithms \textbf{46} (2015), no.~1, 1--25.
+
+\bibitem{KSS75}
+J.~Koml\'os, M.~Sulyok, and E.~Szemer\'edi, \emph{Linear problems in combinatorial number theory}, Acta Math.\ Acad.\ Sci.\ Hungar.\ \textbf{26} (1975), no.~1--2, 113--121.
+
+\bibitem{Par26}
+D.~Park, \emph{Sidon subsets of finite real sets}, Zenodo preprint, November 2026, \href{https://doi.org/10.5281/zenodo.24528338}{\texttt{doi:10.5281/zenodo.24528338}}.
+
+\bibitem{Rid69}
+J.~Riddell, \emph{On sets of numbers containing no $l$ terms in arithmetic progression}, Nieuw Arch.\ Wisk.\ (3) \textbf{17} (1969), 204--209.
+
+\bibitem{SaTh15}
+D.~Saxton and A.~Thomason, \emph{Hypergraph containers}, Invent.\ Math.\ \textbf{201} (2015), no.~3, 925--992.
+
+\end{thebibliography}
+
+\end{document}

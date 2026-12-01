@@ -1,0 +1,17 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "Erdos530.exists_finset_Icc_max_sidon_lt",
+    "Erdos530.ell_lt",
+    "Erdos530.erdos_530.parts.ii.false",
+    "Erdos530.erdos_530.variants.alon_erdos.false"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ],
+  "enable_nanoda": true
+}

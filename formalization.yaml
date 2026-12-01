@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: "v0.4"
+
+project:
+  name: "Disproof of Erdős Problem #530 (Part ii) and the Alon–Erdős (1985) Sidon Covering Question"
+  description: >-
+    Unconditional Lean 4 disproof of Erdős Problem #530, Part ii (Riddell 1969;
+    Erdős 1973, 1980) and the Alon–Erdős (1985) Sidon covering question, with
+    companion LaTeX manuscript in paper/erdos_530.tex. Proves that for every
+    N >= 2^29400300 there exists an N-element subset A of {1, ..., 2N} whose
+    Sidon subsets all have cardinality strictly below (1 - 2^(-1050004)) * sqrt(N),
+    so ell(N) is not asymptotic to sqrt(N) and N-element real sets cannot always
+    be partitioned into (1 + o(1)) * sqrt(N) Sidon subsets.
+  authors:
+    - "Shubham Milind Phal"
+    - "Gemini (Google DeepMind)"
+  license: "Apache-2.0"
+  responsible_maintainers:
+    - "Shubham Milind Phal"
+
+classification:
+  arxiv: ["math.NT", "math.CO"]
+  msc2020: ["11B75", "05D05", "05D40"]
+
+sources:
+  - title: "An Upper Bound Below sqrt(N) for Guaranteed Sidon Subsets of N-Element Sets"
+    authors:
+      - "Shubham Milind Phal"
+      - "Gemini (Google DeepMind)"
+    type: "original-proof"
+    location: "paper/erdos_530.tex"
+    relationship: "other"
+    note: "Original proof first presented here together with its standalone LaTeX exposition (paper/erdos_530.tex, paper/erdos_530.pdf)."
+    license: "Apache-2.0"
+    author_endorsement: "participated"
+  - title: "Erdős Problem #530"
+    contributors:
+      - name: "Thomas F. Bloom"
+        role: "editor"
+      - name: "Paul Erdős"
+        role: "problem-proposer"
+      - name: "James Riddell"
+        role: "problem-proposer"
+    id: "https://www.erdosproblems.com/530"
+    type: "web post"
+    location: "https://www.erdosproblems.com/530"
+    relationship: "background"
+    note: "Problem catalogue entry summarizing Riddell (1969), Erdős (1973, p. 120; 1980, p. 109), and Komlós–Sulyok–Szemerédi (1975)."
+    license: "unknown"
+    author_endorsement: "not-contacted"
+  - title: "An application of graph theory to additive number theory"
+    authors:
+      - "Noga Alon"
+      - "Paul Erdős"
+    id: "https://doi.org/10.1016/S0195-6698(85)80027-5"
+    type: "article"
+    location: "European Journal of Combinatorics 6 (1985), no. 3, 201-203"
+    relationship: "background"
+    note: "Source of the Sidon covering question (1 + o(1)) * sqrt(N) refuted by Erdos530.erdos_530.variants.alon_erdos.false."
+    license: "unknown"
+    author_endorsement: "not-contacted"
+
+related_formalizations:
+  - id: "https://github.com/google-deepmind/formal-conjectures/pull/4044"
+    relationship: "independent"
+    note: "Open statement-only PR in google-deepmind/formal-conjectures whose definitions (IsSidon, ell, UniformSidonCoverBound) and conjectures (erdos_530.parts.ii, erdos_530.variants.alon_erdos) are negated verbatim."
+  - id: "https://github.com/google-deepmind/formal-conjectures/pull/7079"
+    relationship: "independent"
+    note: "Open statement-only PR in google-deepmind/formal-conjectures stating erdos_530.parts.ii."
+
+status:
+  scope: >-
+    Complete unconditional disproof of Erdős Problem #530 (Part ii) and the
+    Alon–Erdős (1985) Sidon covering question, proving ell(N) < (1 - 2^(-1050004)) * sqrt(N)
+    for all N >= 2^29400300 (equivalently limsup ell(N) / sqrt(N) <= 1 - 2^(-1050004) < 1).
+    Determining whether lim ell(N) / sqrt(N) exists and finding its exact value
+    remain open.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: ["propext", "Classical.choice", "Quot.sound"]
+
+automation:
+  methods:
+    - method: "agent"
+      models: ["Gemini"]
+      framework: "Google DeepMind multi-agent proving harness"
+      tool_setup: "Gemini multi-agent system generating the mathematical proof, Lean 4 formalization, independent statement/axiom verification, and companion LaTeX paper, with Lean 4 kernel checking against Mathlib."
+      cost:
+        wall_time: "approximately 4 hours end-to-end"
+        spend_usd: "not tracked"
+        hardware: "cloud compute"
+      prompting_notes: "Problem sourced from erdosproblems.com/530 and Formal Conjectures open PRs #4044 and #7079; proof discovered, formalized in Lean 4 without sorry or non-standard axioms, and audited independently."
+  spend_usd: "not tracked"
+  notes: "Human author directed problem selection, prior-art verification, and submission review; Gemini agents discovered the container-percolation disproof, wrote the complete Lean 4 proof in Erdos530.lean, and prepared the companion paper in paper/erdos_530.tex."
+
+fidelity:
+  divergences: "none known"
+
+review:
+  status: "self-assessed"
+  reviewers:
+    - "Shubham Milind Phal"
+  notes: "Verified via Lean 4 kernel and lake comparator (zero sorry, strictly standard axioms propext, Classical.choice, Quot.sound), definition-by-definition audit against erdosproblems.com/530, Erdős (1973, 1980), Alon–Erdős (1985), and Formal Conjectures PRs #4044 and #7079, plus programmatic alignment check against paper/erdos_530.tex."
+
+alignment:
+  namespace: "Erdos530"
+  statements:
+    - source: "Theorem 1.1 (paper/erdos_530.tex); quantitative counterexample in {1, ..., 2N}"
+      lean: "Erdos530.exists_finset_Icc_max_sidon_lt"
+      module: "Erdos530"
+      status: "proved"
+      note: "Exact match with explicit threshold N >= 2^29400300 and factor 1 - 2^(-1050004)."
+    - source: "Corollary 1.2 (paper/erdos_530.tex); quantitative upper bound on ell(N)"
+      lean: "Erdos530.ell_lt"
+      module: "Erdos530"
+      status: "proved"
+      note: "Proves (ell N : Real) < (1 - 2^(-1050004)) * Real.sqrt N for all N >= 2^29400300."
+    - source: "Erdős Problem #530, Part ii (Riddell 1969; Erdős 1973, p. 120; 1980, p. 109)"
+      lean: "Erdos530.erdos_530.parts.ii.false"
+      module: "Erdos530"
+      status: "proved"
+      note: "Exact negation of (fun N => (ell N : Real)) ~[atTop] (fun N => Real.sqrt N)."
+    - source: "Alon–Erdős (1985), p. 203, Sidon covering question"
+      lean: "Erdos530.erdos_530.variants.alon_erdos.false"
+      module: "Erdos530"
+      status: "proved"
+      note: "Exact negation of the existence of K(N) <= (1 + o(1)) * sqrt(N) covering every N-element subset of R by at most K(N) Sidon sets."
+
+acknowledgements: "Built with Lean 4 and Mathlib by the mathlib community. Problem statement sourced from Thomas Bloom's Erdős Problems website and Google DeepMind's Formal Conjectures repository."
