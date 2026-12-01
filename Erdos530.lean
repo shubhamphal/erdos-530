@@ -1,11 +1,10 @@
 module
 
-public import Mathlib.Analysis.Asymptotics.Defs
+public import Mathlib.Analysis.Asymptotics.AsymptoticEquivalent
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Data.Finset.Max
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import Mathlib.Analysis.Asymptotics.AsymptoticEquivalent
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.Int.Interval
@@ -3160,7 +3159,7 @@ private lemma container_covering {M : ℕ} (hM : BigM M) :
         calc
           ∏ f ∈ Mx, (1 - qM ^ f.card)
             ≤ ∏ _f ∈ Mx, Real.exp (-qM ^ 3) := by
-              refine prod_le_prod (fun f _ ↦ sub_nonneg.mpr (pow_le_one₀ hqM_pos.le hqM_lt1.le))
+              refine prod_le_prod₀ (fun f _ ↦ sub_nonneg.mpr (pow_le_one₀ hqM_pos.le hqM_lt1.le))
                 fun f hf ↦ ?_
               have hq3 : qM ^ 3 ≤ qM ^ f.card :=
                 pow_le_pow_of_le_one hqM_pos.le hqM_lt1.le (hFx_sub f (hMx_sub hf)).2
